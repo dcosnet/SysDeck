@@ -30,9 +30,9 @@ import * as jellyfin from './jellyfin'
 import * as photos from './photos'
 import * as monitoring from './monitoring'
 import * as modules from './modules'
-import * as klanker from './klanker'
 import * as cockpitmodules from './cockpitmodules'
 import * as shell from './shell'
+import * as security from './security'
 
 // No `as unknown as` erasure: each module's `commands` must satisfy the
 // BridgeCommands contract structurally — the compiler keeps every module
@@ -66,7 +66,7 @@ export const BRIDGE_MODULES: Record<string, BridgeModule> = {
   photos: { commands: photos.commands },
   monitoring: { commands: monitoring.commands },
   modules: { commands: modules.commands },
-  klanker: { commands: klanker.commands },
   cockpitmodules: { commands: cockpitmodules.commands },
   shell: { commands: shell.commands },
+  security: { commands: security.commands },
 }

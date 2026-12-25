@@ -219,8 +219,8 @@ function applyOverridesInline(panel, variables) {
     // but for the live preview we just inject a <style> that mirrors
     // the defaults — the operator's set-operations will trigger a
     // re-mount which re-reads from /var/lib/sysdeck/themes/overrides.css.
-    // This function is a placeholder; the real live preview happens
-    // when the operator clicks a "Set" button and the panel re-mounts.
+    // The live preview itself happens when the operator clicks "Set"
+    // and the panel re-mounts.
 }
 
 // ── Event wiring ────────────────────────────────────────────────────

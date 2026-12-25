@@ -9,11 +9,7 @@
 //
 // The bundle: cockpit edition (27 plugins + python bridge) + web edition
 // (this Next.js app) + fester pre-integrated (vendored at
-// web/mini-services/fester, its own version) + klanker-gate vendored
-// (the Frosty Deno LLM gateway, own version 0.9.0, with arch/ packaging).
-// klanker-gate is NOT SysDeck code — it is by TykoDev
-// (https://github.com/TykoDev/klanker-gate, Apache-2.0), credited in
-// klanker-gate/ATTRIBUTION.md and THIRD_PARTY.md inside the tarball.
+// web/mini-services/fester, its own version).
 import { NextResponse } from 'next/server'
 import { createHash } from 'node:crypto'
 import { readFile, stat } from 'node:fs/promises'
@@ -58,18 +54,10 @@ export async function GET(req: Request) {
         vendoredAt: 'web/mini-services/fester',
         transport: 'rest+ws :3010',
       },
-      klanker: {
-        version: '0.9.0',
-        vendoredAt: 'klanker-gate',
-        transport: 'rest :8080 (KLANKER_URL)',
-        archPackaging: 'arch/ — PKGBUILD + systemd unit + INSTALL-ARCH.md',
-        upstream: 'TykoDev — https://github.com/TykoDev/klanker-gate (Apache-2.0)',
-      },
       bundle: {
         cockpit: '27 cockpit plugins + python bridge (upstream layout)',
-        web: 'SysDeck Web Edition — Next.js 16, 29 bridge modules',
+        web: 'SysDeck Web Edition — Next.js 16, 31 bridge modules',
         fester: 'Fester DAG orchestration service, pre-integrated',
-        klanker: 'Frosty Deno LLM gateway by TykoDev, vendored with Arch packaging',
       },
     })
   } catch {

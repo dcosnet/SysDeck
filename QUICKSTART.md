@@ -12,8 +12,8 @@ Two five-minute paths, standalone first: run the web console with no Cockpit on 
 The master tarball ships the **SysDeck web console** at `web/` — a standalone server-management console that signs you in with your Unix account (PAM, the same mechanism Cockpit uses), reads real host state through 31 bridge modules (`/proc`, `/sys`, lsblk, systemctl, the real package manager...), detects and loads every installed Cockpit module into its own navigation, and carries **Fester pre-integrated** (vendored at `web/mini-services/fester`, independent version 0.2.1). Every module in this console can equally be loaded inside Cockpit itself.
 
 ```bash
-tar xjf sysdeck-0.4.4-master.tar.bz2
-cd sysdeck-0.4.4-master
+tar xjf sysdeck-0.4.8-master.tar.bz2
+cd sysdeck-0.4.8-master
 make web-dev        # bun install + db:push + fester (:3010) + web console (:3000)
 ```
 
@@ -47,14 +47,14 @@ The build emits a self-contained standalone server (`.next/standalone/` with sta
 cd web
 bun install
 bun run build                   # next build + fold static/ & public/
-PORT=3000 HOSTNAME=0.0.0.0 bun run start
+PORT=3000 SYSDECK_HOST=0.0.0.0 npm run start
 
 # node-only hosts:
 bun run build                    # or: npx next build
-PORT=3000 HOSTNAME=0.0.0.0 node .next/standalone/server.js
+cd .next/standalone && PORT=3000 HOSTNAME=0.0.0.0 node --require ./lan-guard.cjs server.js
 ```
 
-Run `bun run db:push` once before the first production start — the SQLite file lives at `db/custom.db` (path from `DATABASE_URL` in `.env`). The complete runbook — the two systemd units (`sysdeck-web.service`, `sysdeck-fester.service`), the `.env` reference table, the Caddy/nginx reverse proxy with the `?XTransformPort=` websocket gateway, and a troubleshooting matrix — lives in two places, kept in sync:
+Run `bun run db:push` once before the first production start — the SQLite file lives at `db/sysdeck.db` (path from `DATABASE_URL` in `.env`). The complete runbook — the two systemd units (`sysdeck-web.service`, `sysdeck-fester.service`), the `.env` reference table, the Caddy/nginx reverse proxy with the `/fester/ws` WebSocket gateway, and a troubleshooting matrix — lives in two places, kept in sync:
 
 - **`web/README.md`** in this tarball (plain markdown)
 - the **"Run without Cockpit" panel** in the web console (system group, right under Overview) — every command block has a copy button
@@ -103,7 +103,7 @@ Open `https://<host>:9090` in your browser and authenticate as a wheel/sudo user
 | 5 | Service Mesh | 14 | Hardware Auth | 23 | Monitoring |
 | 6 | Vault | 15 | Glances | 24 | 3rd-Party Modules |
 | 7 | Fleet | 16 | Sensors | 25 | Service / Ports |
-| 8 | Kata | 17 | Benchmark | 26 | AI Gateway |
+| 8 | Kata | 17 | Benchmark | 26 | Security |
 | 9 | Fester | 18 | Packages | 27 | Policy |
 
 If any are missing, run the diagnostic:
@@ -121,7 +121,7 @@ It prints exactly what cockpit sees on your system — installed manifests, brid
 Open **SysDeck Firewall**. The panel renders:
 
 1. **Capability matrix** — confirms nftables is installed.
-2. **Template selector** — pick `vps-webserver` (service-aware firewall that auto-detects SSH/Caddy/Varnish/Forgejo) or `no-services` (locked-down host with no public services except SSH).
+2. **Template selector** — pick `vps-webserver` (service-aware firewall that auto-detects SSH/Caddy/Varnish/git server) or `no-services` (locked-down host with no public services except SSH).
 3. **Detect Services** — runs the template's `detect` action and shows the OS, interface, IPv4/IPv6, and which services the template found.
 4. **Apply Template** — cockpit prompts for the superuser password via polkit. The bridge runs the template's `start` action under the `org.sysdeck.firewall.modify` action.
 5. **Banned IPs** — live `ssh_abuse` / `port_scanners` / `connlimit_abuse` ban sets, with per-IP **Unban** buttons and a **Clear All** button.
@@ -155,11 +155,11 @@ Open **SysDeck Databases**. The panel auto-detects 32+ engines across SQL (Postg
 ## 7. Build from source
 
 ```bash
-cd sysdeck-0.4.4-master
+cd sysdeck-0.4.8-master
 make check         # 7 build-time guards + 267 parser unit tests
 make dist          # builds the cockpit tarball
 make distcheck     # extracts + runs make check inside the tarball tree
-make master        # rebuilds the master tarball (cockpit + web + fester + klanker-gate)
+make master        # rebuilds the master tarball (cockpit + web + fester)
 ```
 
 `make check` is a hard pre-flight: it cross-checks every `bridgeCmd("<module>", ["<sub>", ...])` call in `shared/bridge.js` against the `COMMANDS` dict declared in each `bridge/<module>.py`. If the JS calls a subcommand the Python helper doesn't implement, `make check` fails with a clear message naming the file, line, and missing subcommand.
@@ -197,80 +197,15 @@ It prints nothing on success — including when nothing was installed — and le
 - [docs/INSTALL.md](./docs/INSTALL.md) — the install matrix: standalone, Make, RPM, pip, staged overlay.
 - [web/README.md](./web/README.md) — the complete standalone runbook.
 - [QA.md](./QA.md) — QA notes per release.
-- [worklog.md](./worklog.md) — per-task development log.
 
 Every SysDeck plugin's `index.html` installs `window.addEventListener('error')` and `'unhandledrejection'` handlers that replace the "Loading…" placeholder with the actual error message on the page — no devtools required. The same page tells you whether `cockpit.js` itself loaded, whether `bridge.js` imported cleanly, and whether the panel's `mount()` threw.
 
-## 10. The AI Gateway (master tarball, v0.3.0)
+## 10. Features and release notes
 
-The master tarball also vendors **klanker-gate** — the Frosty Deno LLM gateway (independent version 0.9.0, Apache-2.0, **by TykoDev: https://github.com/TykoDev/klanker-gate — not SysDeck code**, see `klanker-gate/ATTRIBUTION.md`) — at `klanker-gate/`, with the **AI Gateway** module in both editions. On Arch Linux the whole gateway is one package away:
+### 10.1 Turning modules off (module toggles)
 
-```bash
-cd klanker-gate/arch
-pacman -S --needed deno base-devel     # deno is in [extra]
-makepkg -si                            # /usr/share/klanker-gate + systemd unit
-sudoedit /etc/klanker-gate/env         # FROSTY_PG_URL + one provider key (+ token)
-sudo systemctl enable --now klanker-gate
-curl http://localhost:8080/healthz
-```
-
-Then point SysDeck at it (cockpit bridge env, or `web/.env` for the console, then restart):
-
-```bash
-KLANKER_URL=http://127.0.0.1:8080
-KLANKER_ADMIN_TOKEN=<the FROSTY_ADMIN_TOKEN you set>
-```
-
-Both the cockpit AI Gateway panel and the console's AI Gateway panel flip from their offline state to live data automatically. The full runbook — postgres provisioning, multi-worker serving (`FROSTY_WORKERS`, an Arch bonus via `SO_REUSEPORT`), the optional control-UI build — is `klanker-gate/arch/INSTALL-ARCH.md`.
-
-### 10.1 Running an all-local stack (ollama · llama.cpp · koboldcpp)
-
-The gateway is **not SaaS-only** — no API key is required anywhere in this
-setup. Five provider types are local-first upstream: `ollama`, `lmstudio`,
-`sgl` (SGLang) natively, plus the generic `openai-compatible` type that
-llama.cpp (llama-server), KoboldCpp, vLLM and TGI all speak:
-
-| backend | provider type | base URL | auth |
-|---|---|---|---|
-| Ollama | `ollama` | `http://127.0.0.1:11434/v1` | none |
-| llama.cpp (llama-server) | `openai-compatible` | `http://127.0.0.1:8081/v1` | optional |
-| KoboldCpp | `openai-compatible` | `http://127.0.0.1:5001/v1` | optional |
-| LM Studio | `lmstudio` | `http://127.0.0.1:1234/v1` | none |
-| SGLang | `sgl` | `http://127.0.0.1:30000/v1` | none |
-
-Env wiring (in `/etc/klanker-gate/env` or the gateway's `.env`):
-
-```bash
-OLLAMA_BASE_URL=http://127.0.0.1:11434/v1
-OLLAMA_MODELS=qwen3:14b,llama3.1:8b,nomic-embed-text
-LMSTUDIO_BASE_URL=http://127.0.0.1:1234/v1
-OPENAI_COMPAT_BASE_URL=http://127.0.0.1:8081/v1   # ONE openai-wire server
-```
-
-Env registers one `openai-compatible` account — to run llama.cpp **and**
-koboldcpp (and vLLM) side by side, register each via the admin API, then
-auto-discover its catalog:
-
-```bash
-curl -s http://127.0.0.1:8080/api/providers -H 'Authorization: Bearer $FROSTY_ADMIN_TOKEN' \
-  -H 'content-type: application/json' \
-  -d '{"id":"llama-server","type":"openai-compatible","baseUrl":"http://127.0.0.1:8081/v1","enabled":true}'
-curl -s -X POST http://127.0.0.1:8080/api/providers/llama-server/refresh-models \
-  -H 'Authorization: Bearer $FROSTY_ADMIN_TOKEN'
-```
-
-**Port note:** llama-server defaults to `:8080` — the same port the gateway
-listens on. Run it on another port (`--port 8081`) or move the gateway.
-
-Both editions ship a **Local stack wiring** card (in the AI Gateway panel)
-that live-probes each backend's `/v1/models` from the host and shows these
-recipes with copy buttons — `klanker localstack` at the bridge level.
-
-### 10.2 Turning the AI Gateway off (module toggles)
-
-Not using the gateway (or switched to a different assistant stack)?
-Both editions let you remove it from the console without uninstalling
-anything:
+Not using a module? Both editions let you remove it from the console
+without uninstalling anything:
 
 - **web console** — every sidebar module carries a power toggle (hover
   a row → the power icon). Clicking it hides the module from the sidebar
@@ -280,15 +215,14 @@ anything:
   survives restarts; Overview is protected. If you disable the module
   you are viewing, the console jumps back to Overview.
 - **cockpit edition** — plugins are discovered by directory: `sudo rm
-  -rf /usr/share/cockpit/sysdeck-klanker` removes the sidebar entry
-  (bridge helper stays at `/usr/lib/sysdeck/bridge/klanker.py` for
+  -rf /usr/share/cockpit/sysdeck-mining` removes that sidebar entry
+  (its bridge helper stays at `/usr/lib/sysdeck/bridge/mining.py` for
   scripts); restore with `sudo make install`.
 
-### 10.3 The security audits (both editions + the vendored gateway)
+### 10.2 The security audits (both editions)
 
 A full-codebase security review shipped with 0.3.0 — the cockpit bridge
-helpers, the 27 plugin panels, the web console, and the vendored
-klanker-gate tree. What changed:
+helpers, the 27 plugin panels and the web console. What changed:
 
 - **bridge helpers fail closed now.** `cgroup-set` validates both the
   cgroup path (must resolve under `/sys/fs/cgroup`) and the control-file
@@ -315,16 +249,8 @@ klanker-gate tree. What changed:
   pins `HOSTNAME=127.0.0.1`; the bridge endpoint gained a body-size
   cap, a per-IP rate limit and generic error responses (details go to
   the server log).
-- **the vendored gateway got audited, not modified.** Findings live in
-  `klanker-gate/arch/SECURITY-UPSTREAM.md` (10 findings, 3 critical:
-  no-token admin mode, 0.0.0.0 default bind, open `/v1/*` until the
-  first virtual key exists). Upstream source stays byte-identical per
-  the attribution contract; the SysDeck `arch/` packaging layer
-  mitigates: the systemd unit refuses to start without
-  `FROSTY_ADMIN_TOKEN`, `INSTALL-ARCH.md` §9 carries the firewall +
-  first-vkey runbook.
 
-### 10.4 Cockpit module detection in the web console (v0.4.1)
+### 10.3 Cockpit module detection in the web console (v0.4.1)
 
 The console scans the host the same way the cockpit shell discovers
 pages — every `/usr/share/cockpit/<pkg>/manifest.json` with a `menu`
@@ -352,7 +278,7 @@ This is the piece that makes the console/host pair 100% compatible:
 install a cockpit module on the box, and it shows up here — no cockpit
 login required to browse it.
 
-### 10.5 The zero-demo release (v0.4.2)
+### 10.4 The zero-demo release (v0.4.2)
 
 Every web-console module ships production implementations only — no
 demo, mock, stub, or seeded data anywhere in the codebase:
@@ -372,7 +298,7 @@ demo, mock, stub, or seeded data anywhere in the codebase:
   compiler itself rejects the value at build time. Absent backends always
   render honest empty inventories with install guidance.
 
-### 10.6 The MoE QA pass (v0.4.3)
+### 10.5 The MoE QA pass (v0.4.3)
 
 A multi-expert audit hardened every axis of the console:
 
@@ -394,7 +320,7 @@ A multi-expert audit hardened every axis of the console:
   → sysfs; dnf `check-update` rc 100 = updates exist; timeouts on
   every spawn).
 
-### 10.7 Ten package managers on both editions (v0.4.4)
+### 10.6 Ten package managers on both editions (v0.4.4)
 
 The package module runs the same on every distro it touches — module
 parity between the two frontends, not drift:
@@ -428,18 +354,18 @@ The web console needs **nothing from sections 4–6** — no cockpit, no Python
 bridge, no systemd, no root. One Bun runtime serves the whole console:
 
 ```bash
-tar xjf sysdeck-0.4.4-master.tar.bz2
-cd sysdeck-0.4.4-master
+tar xjf sysdeck-0.4.8-master.tar.bz2
+cd sysdeck-0.4.8-master
 make web-dev          # bun install + db:push + fester + next dev :3000
 ```
 
 Production path (standalone build, systemd on Arch, reverse proxy with the
-`?XTransformPort=` websocket gateway, environment reference, troubleshooting):
+`/fester/ws` WebSocket gateway, environment reference, troubleshooting):
 
 ```bash
 cd web
 bun run build                              # self-contained .next/standalone/
-PORT=3000 HOSTNAME=0.0.0.0 bun run start   # or: node .next/standalone/server.js
+PORT=3000 SYSDECK_HOST=0.0.0.0 npm run start   # or: cd .next/standalone && PORT=3000 HOSTNAME=0.0.0.0 node --require ./lan-guard.cjs server.js
 ```
 
 The complete runbook — with the two systemd units (web + fester), the

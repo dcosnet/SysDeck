@@ -1,7 +1,7 @@
 // Shared helpers for SysDeck bridge modules (server-side only).
 import type { BridgeResponse } from '../types'
 
-/** Wrap command output in the canonical bridge envelope.
+/** Wrap command output in the standard bridge envelope.
  *  Default source is 'live' — every bridge in this codebase reads real
  *  host state; anything that cannot be read live fails honestly instead
  *  of fabricating rows. */

@@ -128,7 +128,7 @@ function AddNodeDialog({ onAdd }: { onAdd: (args: Record<string, unknown>) => Pr
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="fn-host">Address</Label>
-              <Input id="fn-host" value={host} onChange={(e) => setHost(e.target.value)} placeholder="192.168.10.13" className="font-mono" />
+              <Input id="fn-host" value={host} onChange={(e) => setHost(e.target.value)} placeholder="LAN address or host name" className="font-mono" />
             </div>
           </div>
           <div className="grid grid-cols-3 gap-3">

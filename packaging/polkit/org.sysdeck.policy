@@ -153,9 +153,8 @@
 
   <!-- ============================================================= -->
   <!-- Image builder (v0.0.30+): mkosi + archiso on Arch; vmdb2 +    -->
-  <!-- live-build on Debian. osbuild / livemedia-creator (Fedora-    -->
-  <!-- only) removed — the suite no longer targets Fedora/RHEL for    -->
-  <!-- the Builder panel.                                            -->
+  <!-- live-build on Debian. The Builder panel does not target       -->
+  <!-- Fedora/RHEL.                                                  -->
   <!-- v0.0.31+: the build/profile-create/profile-delete subcommands -->
   <!-- also need write access to /etc/mkosi/, /etc/vmdb2/ and        -->
   <!-- /var/lib/sysdeck/builder/. The bridge runs the backend via    -->

@@ -1,14 +1,3 @@
-User-agent: Googlebot
-Allow: /
-
-User-agent: Bingbot
-Allow: /
-
-User-agent: Twitterbot
-Allow: /
-
-User-agent: facebookexternalhit
-Allow: /
-
+# SysDeck is a LAN administration console: nothing here is for indexing.
 User-agent: *
-Allow: /
+Disallow: /

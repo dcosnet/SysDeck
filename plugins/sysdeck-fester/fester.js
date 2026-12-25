@@ -1,12 +1,9 @@
 /*
- * SysDeck - Fester Panel (v0.2.0)
+ * SysDeck - Fester Panel
  * Author: Jeremy Anderson (https://dcos.net)
  *
- * v0.2.0 REAL INTEGRATION — replaces the v0.1.3 build-jobs stub (which
- * listed systemd units whose name contained "fester"/"build" and never
- * talked to an orchestrator). This panel is now a live client of the
- * vendored fester service — the distributed DAG build orchestrator
- * from web/mini-services/fester, REST + WebSocket on 127.0.0.1:3010 —
+ * Client of the vendored Fester service — the distributed DAG build
+ * orchestrator in web/mini-services/fester, REST on 127.0.0.1:3010 —
  * through bridge/fester.py:
  *
  *   status / metrics / builds / nodes / targets / sessions   read polls

@@ -1,14 +1,10 @@
 # SysDeck - Makefile
 # Author: Jeremy Anderson (https://dcos.net)
 #
-# v0.3.0 AI GATEWAY EDITION: two distributions in one tree —
+# Two distributions in one tree —
 #   /        the cockpit edition: 27 standalone Cockpit plugins + shared bridge
-#   /web     the SysDeck Web Edition (Next.js console, 29 bridge modules)
-#   /klanker-gate — the Frosty Deno LLM gateway, vendored + pre-integrated
-#                  (by TykoDev, https://github.com/TykoDev/klanker-gate,
-#                  Apache-2.0 — not SysDeck code; own version 0.9.0, with
-#                  arch/ packaging for Arch Linux)
-#   /web/mini-services/fester — Fester, vendored + pre-integrated (own version 0.2.1)
+#   /web     the SysDeck Web Edition (Next.js console, 31 bridge modules)
+#   /web/mini-services/fester — Fester, SysDeck's build orchestrator (own version 0.3.0, node)
 # Each plugin ships to /usr/share/cockpit/sysdeck-<name>/ and appears as
 # its own sidebar entry in Cockpit. The Python bridge helpers stay at
 # /usr/lib/sysdeck/bridge/ (called via cockpit.spawn).
@@ -22,7 +18,7 @@
 #   make clean       - remove build artifacts
 #   make dist        - build the source tarball (runs check first)
 #   make distcheck   - extract the tarball into a clean dir and run check inside
-#   make fester-start - run the vendored fester service on :3010 (bun)
+#   make fester-start - build + run the fester service on 127.0.0.1:3010 (node)
 #   make web-install  - install + migrate the web edition (bun + prisma)
 #   make web-dev      - start fester (background) + the web console on :3000
 #   make master       - build the master tarball (cockpit + web + fester)
@@ -30,7 +26,7 @@
 # Distro support: Arch Linux, Debian/Ubuntu, Fedora/RHEL/CentOS.
 
 PACKAGE := sysdeck
-VERSION := 0.4.6
+VERSION := 0.4.8
 LIB_DIR := $(DESTDIR)/usr/lib/$(PACKAGE)
 PYTHON_DIR := $(LIB_DIR)/bridge
 SHARE_DIR := $(DESTDIR)/usr/share/$(PACKAGE)
@@ -60,7 +56,7 @@ UNINSTALL_SCRIPT := sysdeck-uninstall.sh
 # Generator script (regenerates plugins/ and shared/).
 GENERATOR := scripts/generate-plugins.py
 
-.PHONY: install uninstall check clean dist distcheck plugins fester-start web-install web-dev master install-branding uninstall-branding
+.PHONY: check-lan-guard install uninstall check clean dist distcheck plugins fester-start web-install web-dev master install-branding uninstall-branding
 
 # ─── plugins: verify the tree against the generator catalog ─────────
 # The shipped plugins/ and shared/ assets are hand-maintained source;
@@ -70,9 +66,9 @@ plugins:
 	@echo ">>> Verifying plugins/ and shared/ against the catalog in $(GENERATOR)"
 	python3 $(GENERATOR)
 
-# ─── install: 27 visible plugins + shared/ + bridge + scripts + metainfo ────
+# ─── install: 28 visible plugins + shared/ + bridge + scripts + metainfo ────
 install:
-	@echo ">>> Installing $(PACKAGE) $(VERSION): 27 standalone Cockpit plugins"
+	@echo ">>> Installing $(PACKAGE) $(VERSION): 28 standalone Cockpit plugins"
 	# Each plugin: /usr/share/cockpit/sysdeck-<name>/{manifest.json,index.html,<module>.js}
 	@for plugin in plugins/sysdeck-*; do \
 	    [ -d "$$plugin" ] || continue; \
@@ -161,6 +157,11 @@ install:
 	    install -m 0644 $$f $(SHARE_DIR)/prometheus/$$(basename $$f); \
 	    echo "    installed monitoring config: $$(basename $$f)"; \
 	done
+	# QCrows production activation dir (nginx sites-enabled semantics):
+	# the system-facing "enabled" view the Kata panel lists. Producers
+	# (ai-lsc) promote dev images here as activation symlinks; the dir
+	# ships empty at 0755 — operators chown it to the promoting user.
+	install -d $(DESTDIR)/usr/share/qcrows
 	# AppStream metainfo: /usr/share/metainfo/
 	install -d $(DESTDIR)/usr/share/metainfo
 	install -m 0644 $(METAINFO_FILE) $(DESTDIR)/usr/share/metainfo/sysdeck.metainfo.xml
@@ -182,7 +183,7 @@ install:
 	fi
 	@echo ">>> Done. Restart cockpit.socket to pick up the new plugins:"
 	@echo "    sudo systemctl restart cockpit.socket"
-	@echo ">>> 27 sidebar entries should appear under 'SysDeck <Name>' in Cockpit."
+	@echo ">>> 28 sidebar entries should appear under 'SysDeck <Name>' in Cockpit."
 
 # ─── uninstall: remove EVERY trace of EVERY prior version ──────────
 # This target is deliberately over-aggressive. It removes:
@@ -262,7 +263,7 @@ check-metainfo-consistency:
 #   - menu keys other than `index` (the magic key)
 #   - `path` field inside menu entries
 check-manifest-consistency:
-	@echo ">>> Checking all 27 plugin manifests against cockpit-podman reference"
+	@echo ">>> Checking all plugin manifests against cockpit-podman reference"
 	@python3 tests/check_manifest_consistency.py
 
 check-makefile-recipes:
@@ -365,7 +366,11 @@ check-version-sync:
 	done; \
 	echo "    OK: all release surfaces report v$$v"
 
-check: check-metainfo-consistency check-manifest-consistency check-makefile-recipes check-no-broken-cockpit-import check-no-broken-python-module check-bridge-subcommands check-version-sync check-release-tree
+check-lan-guard:
+	@echo ">>> LAN guard: address classification + SYSDECK_ALLOW_NETS validation"
+	@node --test web/tests/
+
+check: check-lan-guard check-metainfo-consistency check-manifest-consistency check-makefile-recipes check-no-broken-cockpit-import check-no-broken-python-module check-bridge-subcommands check-version-sync check-release-tree
 	@echo ">>> Syntax-checking Python sources"
 	@python3 -m py_compile bridge/*.py bridge/modules/*.py
 	@echo ">>> Syntax-checking JS sources (node --check)"
@@ -401,7 +406,7 @@ dist: check
 	    --transform 's,^,$(PACKAGE)-$(VERSION)/,' \
 	    plugins shared bridge tests packaging compat standalone-plugins \
 	    prometheus scripts firewall \
-	    Makefile README.md QUICKSTART.md BLOG.md LICENSE QA.md worklog.md THIRD_PARTY.md docs \
+	    Makefile README.md QUICKSTART.md BLOG.md LICENSE QA.md THIRD_PARTY.md docs \
 	    sysdeck-diagnose.sh cockpit-smoke-test.sh sysdeck-uninstall.sh
 	@echo ">>> $(PACKAGE)-$(VERSION).tar.bz2 ready"
 
@@ -426,26 +431,25 @@ distcheck: dist
 	@rm -rf $$DISTCHECK_DIR
 	@echo ">>> Distcheck passed: tarball is self-sufficient and structurally correct."
 
-# ─── v0.3.0 master edition: web + fester + klanker-gate ─────────────────────────────
+# ─── master edition: web + fester ─────────────────────────────
 # Run these from an extracted master tarball (where web/ sits alongside
-# this Makefile) or the canonical dev tree with web/ present.
+# this Makefile) or the full dev tree with web/ present.
 
 FESTER_DIR := web/mini-services/fester
 FESTER_URL ?= http://127.0.0.1:3010
 export FESTER_URL
 
 fester-start:
-	@echo ">>> Starting the vendored fester service on :3010 (Ctrl+C stops it)"
-	cd $(FESTER_DIR) && bun install && bun run dev
+	@echo ">>> Starting the fester service on 127.0.0.1:3010 (Ctrl+C stops it)"
+	cd web && npm run fester:build && npm run fester:start
 
 web-install:
 	@echo ">>> Installing the SysDeck Web Edition (bun + prisma)"
-	cd web && bun install && bun run db:push
-	cd $(FESTER_DIR) && bun install
+	cd web && bun install && bun run db:push && npm run fester:build
 
 web-dev: web-install
 	@echo ">>> Starting fester in the background (log: /tmp/fester.log)"
-	cd $(FESTER_DIR) && nohup bun run dev >/tmp/fester.log 2>&1 &
+	cd web && nohup node mini-services/fester/dist/index.js >/tmp/fester.log 2>&1 &
 	@echo ">>> Starting SysDeck Web Edition on :3000 (Ctrl+C stops next; fester keeps running)"
 	cd web && bun run dev
 
@@ -477,9 +481,9 @@ uninstall-branding:
 	    echo "    reinstall the cockpit-bridge package to restore defaults"; \
 	fi
 
-# master: rebuild the master tarball from this tree (cockpit + web + fester + klanker-gate)
+# master: rebuild the master tarball from this tree (cockpit + web + fester)
 master:
-	@echo ">>> Building $(PACKAGE)-$(VERSION)-master.tar.bz2 (cockpit + web + fester + klanker-gate)"
+	@echo ">>> Building $(PACKAGE)-$(VERSION)-master.tar.bz2 (cockpit + web + fester)"
 	tar cjf $(PACKAGE)-$(VERSION)-master.tar.bz2 \
 	    --exclude='__pycache__' --exclude='*.pyc' --exclude='*.tar.bz2' \
 	    --exclude='*node_modules*' --exclude='*.next' --exclude='*.tsbuildinfo' \
@@ -487,7 +491,7 @@ master:
 	    --exclude='dev.log' --exclude='server.log' --exclude='*.log' --exclude='.env' \
 	    --transform 's,^,$(PACKAGE)-$(VERSION)-master/,' \
 	    bridge plugins shared tests packaging compat standalone-plugins \
-	    prometheus scripts firewall docs web klanker-gate \
-	    Makefile README.md QUICKSTART.md BLOG.md LICENSE QA.md worklog.md THIRD_PARTY.md \
+	    prometheus scripts firewall docs web \
+	    Makefile README.md QUICKSTART.md BLOG.md LICENSE QA.md THIRD_PARTY.md \
 	    sysdeck-diagnose.sh cockpit-smoke-test.sh sysdeck-uninstall.sh
 	@echo ">>> $(PACKAGE)-$(VERSION)-master.tar.bz2 ready"

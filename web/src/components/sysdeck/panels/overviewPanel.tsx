@@ -475,12 +475,7 @@ export default function OverviewPanel() {
           >
             <div className="space-y-2">
               <p className="text-xs text-muted-foreground">
-                cockpit + web + fester + klanker-gate (Arch packaging), pre-integrated in one download.
-              </p>
-              <p className="text-[10px] leading-relaxed text-muted-foreground">
-                klanker-gate is the “Frosty Deno” LLM gateway by TykoDev
-                (github.com/TykoDev/klanker-gate, Apache-2.0) — vendored unmodified, not SysDeck
-                code. See its ATTRIBUTION.md and THIRD_PARTY.md in the tarball.
+                cockpit + web + fester, pre-integrated in one download.
               </p>
               <Button asChild size="sm" className="w-full gap-2 font-mono text-xs">
                 <a

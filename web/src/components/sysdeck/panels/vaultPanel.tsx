@@ -113,8 +113,8 @@ function BackupDialog({ record, onClose }: { record: BackupRecord | null; onClos
             header backup · <span className="text-primary">{record?.entry}</span>
           </DialogTitle>
           <DialogDescription>
-            Simulated <Mono>cryptsetup luksHeaderBackup</Mono> record — the registry entry below is what the cockpit
-            bridge would write on a managed host.
+            Written by <Mono>cryptsetup luksHeaderBackup</Mono>. Keep the file off this host: it restores the LUKS
+            header if the on-disk copy is damaged.
           </DialogDescription>
         </DialogHeader>
         <div className="rounded-md bg-zinc-950/80 p-3">
@@ -162,7 +162,7 @@ export default function VaultPanel() {
       const res = await action('vault', cmd, { id: entry.id })
       if (res.ok) {
         toast.success(`${entry.label} ${cmd === 'lock' ? 'locked' : 'unlocked'}`, {
-          description: 'state change recorded — actual LUKS operations need the cockpit bridge on a managed host',
+          description: res.command ? `ran: ${res.command}` : undefined,
         })
       } else {
         toast.error(`${cmd} failed`, { description: res.error })

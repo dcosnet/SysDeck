@@ -33,10 +33,25 @@ export const MUTATIONS: Record<string, ReadonlySet<string>> = {
   photos: s('index', 'scan'),
   policy: s('sync', 'create', 'update', 'delete', 'toggle'),
   remotefs: s('mount', 'unmount', 'heal'),
+  security: s('lsmBoot', 'lsmBootList', 'lockdownSet', 'hardenSet', 'hardenRecommended', 'service', 'block', 'unblock',
+    'write', 'firecfg', 'kernelEntry', 'paxSoftmode', 'paxMark', 'paxMarkJit', 'rsbacSoftmode', 'rsbacModule',
+    'rsbacSecoff', 'integrityBaseline', 'integrityAccept', 'devicesBaseline', 'devicesTrust', 'devicesBlock', 'devicesAllow'),
   services: s('setPort', 'resetPort', 'restartService'),
   shell: s('setToggle', 'resetToggles'),
   themes: s('setActive'),
   vault: s('registerKeyfile', 'lock', 'unlock', 'backup'),
+}
+
+// Reads that expose root-only material (logs, config files, blocked and
+// listening addresses, file fingerprints, attached devices) need an admin
+// session too: the engine runs as root, and a plain signed-in account must
+// not read through it what the OS would not show that account.
+export const ADMIN_READS: Record<string, ReadonlySet<string>> = {
+  security: s('blocked', 'listening', 'configs', 'read', 'check', 'log', 'integrity', 'integrityPaths', 'devices'),
+}
+
+export function needsAdmin(module: string, command: string): boolean {
+  return isMutation(module, command) || (ADMIN_READS[module]?.has(command) ?? false)
 }
 
 export function isMutation(module: string, command: string): boolean {

@@ -11,7 +11,7 @@
 //   REST  → always through the server-side proxy: fetch('/api/fester', …)
 //           (never an absolute URL / never 127.0.0.1:3010 from the browser)
 //   WS    → raw WebSocket, single connection for the whole sub-app:
-//           `${ws|wss}://${location.host}/?XTransformPort=3010`
+//           `${ws|wss}://${location.host}/fester/ws`
 //           auto-reconnect 800ms ×1.6 capped 8s (port of fester ui/app.js)
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -157,7 +157,18 @@ interface FesterMetrics {
 interface FesterProject {
   name: string
   repo?: string
-  targets?: { name: string; command?: string; system?: string; arch?: string }[]
+  ref?: string
+  cache?: boolean
+  targets?: { name: string; command?: string; system?: string; arch?: string; steps?: string[]; nodes?: string[] }[]
+}
+
+interface FesterInfo {
+  version?: string
+  nodes?: number
+  uptime_s?: number
+  admin?: boolean
+  user?: string | null
+  config?: { path: string; loaded: boolean; problem: string | null; projects: number }
 }
 
 interface SessionRow {
@@ -387,6 +398,7 @@ function eventMessage(ev: Fev): string {
       if (ev.heartbeat) return `heartbeat · ${ev.nodes ?? '?'} nodes online`
       return `${ev.name ?? ev.node ?? '—'} ${ev.state ?? ''} · cpu ${Math.round(ev.cpu_load ?? 0)}% · ${Math.round(ev.temp ?? 0)}°C · jobs ${ev.active_jobs ?? 0}/${ev.max_jobs ?? '?'}`
     case 'task_update': {
+      if (!ev.action && ev.target) return `target ${String(ev.target)} ${ev.state ?? ''}${ev.node ? ` → ${ev.node}` : ''}${ev.reason ? ` (${ev.reason})` : ''}`
       const bits = [ev.state ?? '']
       if (ev.node) bits.push(`@ ${ev.node}`)
       if (ev.score != null) bits.push(`score ${ev.score}`)
@@ -396,6 +408,7 @@ function eventMessage(ev: Fev): string {
     case 'pipeline_update':
       return `pipeline ${ev.state ?? ''}${meta.actions != null ? ` · ${meta.actions} actions` : ''}${meta.retries != null ? ` · retries ${meta.retries}` : ''}`
     case 'cache_update':
+      if (ev.state === 'artifacts') return `target ${String(ev.target ?? '?')} artifacts · ${Array.isArray(meta.outputs) ? meta.outputs.length : 0} file(s)`
       return `${shortAction(ev.action ?? '?')} cache ${ev.state ?? ''}`
     case 'failure':
       return `${shortAction(ev.action ?? '?')} FAILED — ${ev.reason ?? 'unknown'}`
@@ -663,7 +676,7 @@ function useFesterStream(): FesterStream {
         const proto = location.protocol === 'https:' ? 'wss' : 'ws'
         // gateway contract: path is ALWAYS '/' + the transform port query —
         // never a port in the URL, never an absolute host.
-        ws = new WebSocket(`${proto}://${location.host}/?XTransformPort=3010`)
+        ws = new WebSocket(`${proto}://${location.host}/fester/ws`)
       } catch {
         setStatus('offline')
         scheduleReconnect()
@@ -1222,22 +1235,68 @@ function DashboardTab({
 
 // ── Live DAG tab ────────────────────────────────────────────────────────────
 
-const STEP_NAMES = ['fetch', 'toolchain', 'configure', 'compile', 'test', 'package', 'stamp']
+/** Output of one step: the last lines (live while it runs) and the full log on demand. */
+function StepOutput({ buildId, action, live, onClose }: { buildId: string; action: string; live: boolean; onClose: () => void }) {
+  const detail = useBuildDetail(buildId, live ? 2000 : 0)
+  const [log, setLog] = useState<{ action: string; text: string; truncated: boolean } | null>(null)
+  const a = detail?.actions?.find((x) => x.name === action)
+  const output = (a?.output as string[] | undefined) ?? []
+  const loadLog = async () => {
+    const res = await festerApi<{ log: string; truncated: boolean }>(
+      `/api/builds/${encodeURIComponent(buildId)}/log?action=${encodeURIComponent(action)}`,
+    )
+    if (res.ok && res.data) setLog({ action, text: res.data.log, truncated: res.data.truncated })
+    else toast.error(res.error ?? 'no log')
+  }
+  const shown = log && log.action === action ? log : null
+  return (
+    <div className="max-h-72 shrink-0 overflow-auto border-t border-zinc-800 bg-zinc-950 sd-scroll">
+      <div className="sticky top-0 flex items-center gap-2 border-b border-zinc-800 bg-zinc-900 px-3 py-1.5 font-mono text-[11px]">
+        <span className="text-zinc-200">{action}</span>
+        {a ? <FBadge state={a.state} /> : null}
+        {a?.node ? <span className="text-zinc-500">on {a.node}</span> : null}
+        {typeof a?.rc === 'number' ? <span className={a.rc === 0 ? 'text-emerald-400' : 'text-red-400'}>exit {a.rc as number}</span> : null}
+        {a?.reason ? <span className="truncate text-zinc-500">{String(a.reason)}</span> : null}
+        <span className="ml-auto" />
+        <button type="button" onClick={loadLog} className="rounded border border-zinc-700 px-2 py-0.5 text-zinc-300 hover:bg-zinc-800">
+          full log
+        </button>
+        <button type="button" onClick={onClose} aria-label="Close output" className="rounded px-1.5 text-zinc-500 hover:text-zinc-200">
+          ✕
+        </button>
+      </div>
+      <pre className="whitespace-pre-wrap break-all px-3 py-2 font-mono text-[11px] leading-snug text-zinc-300">
+        {shown
+          ? `${shown.truncated ? '… (start of log cut; last 256 KiB)\n' : ''}${shown.text}`
+          : output.length > 0
+            ? output.join('\n')
+            : a
+              ? a.cacheHit
+                ? 'cache hit: this step was not run'
+                : a.state === 'pending' || a.state === 'scheduled'
+                  ? 'not started yet'
+                  : 'no output (the build may be from before this service started: use full log)'
+              : 'loading…'}
+      </pre>
+    </div>
+  )
+}
 
 function StartBuildDialog({
   open,
   onOpenChange,
   projects,
+  info,
   onStarted,
 }: {
   open: boolean
   onOpenChange: (o: boolean) => void
   projects: FesterProject[]
+  info: FesterInfo | null
   onStarted: (buildId: string) => void
 }) {
   const [project, setProject] = useState('')
   const [targets, setTargets] = useState<string[]>([])
-  const [failAction, setFailAction] = useState('none')
   const [noCache, setNoCache] = useState(false)
   const [retries, setRetries] = useState('0')
   const [busy, setBusy] = useState(false)
@@ -1245,11 +1304,7 @@ function StartBuildDialog({
   // derived default: first project until the user picks one (no effect sync)
   const effectiveProject = project || (projects.length > 0 ? projects[0].name : '')
   const proj = projects.find((p) => p.name === effectiveProject) ?? null
-  const actionOptions = useMemo(() => {
-    const opts: string[] = []
-    for (const t of targets) for (const step of STEP_NAMES) opts.push(`${effectiveProject}:${t}:${step}`)
-    return opts
-  }, [effectiveProject, targets])
+  const canBuild = info?.admin !== false
 
   const start = async () => {
     if (!effectiveProject || targets.length === 0) {
@@ -1260,7 +1315,6 @@ function StartBuildDialog({
     const res = await festerApi<{ build_id: string }>('/api/build', 'POST', {
       project: effectiveProject,
       targets,
-      failAction: failAction === 'none' ? undefined : failAction,
       noCache,
       retries: Number(retries),
     })
@@ -1269,7 +1323,6 @@ function StartBuildDialog({
       toast.success(`build started — ${res.data.build_id}`)
       onOpenChange(false)
       setTargets([])
-      setFailAction('none')
       setNoCache(false)
       setRetries('0')
       onStarted(res.data.build_id)
@@ -1284,14 +1337,30 @@ function StartBuildDialog({
         <DialogHeader>
           <DialogTitle className="font-mono text-sm tracking-wider text-zinc-100">start build</DialogTitle>
           <DialogDescription className="font-mono text-[11px] text-zinc-500">
-            POST /api/build — schedule a DAG across the cluster
+            runs the target&apos;s configured steps on the best free node (local, or a LAN node over ssh)
           </DialogDescription>
         </DialogHeader>
+
+        {projects.length === 0 ? (
+          <div className="rounded border border-amber-800/50 bg-amber-950/20 p-3 font-mono text-[11px] text-amber-300">
+            <p>no build targets configured</p>
+            <p className="mt-1 text-amber-200/70">
+              {info?.config?.problem ?? 'add projects to /etc/sysdeck/fester.json'} — see fester.example.json in the
+              fester directory for the format.
+            </p>
+          </div>
+        ) : null}
+        {info?.config?.problem && projects.length > 0 ? (
+          <p className="font-mono text-[10px] text-amber-400/80">config: {info.config.problem}</p>
+        ) : null}
+        {!canBuild ? (
+          <p className="font-mono text-[11px] text-red-400">administrator login required to start builds</p>
+        ) : null}
 
         <div className="space-y-3 py-1">
           <div>
             <label className="mb-1 block font-mono text-[10px] uppercase tracking-wider text-zinc-500">project</label>
-            <Select value={effectiveProject} onValueChange={(v) => { setProject(v); setTargets([]); setFailAction('none') }}>
+            <Select value={effectiveProject} onValueChange={(v) => { setProject(v); setTargets([]) }}>
               <SelectTrigger className="h-8 border-zinc-700 bg-zinc-950 font-mono text-xs" aria-label="Project">
                 <SelectValue placeholder="project" />
               </SelectTrigger>
@@ -1324,12 +1393,12 @@ function StartBuildDialog({
                       checked={checked}
                       onCheckedChange={(c) => {
                         setTargets((prev) => (c ? [...prev, t.name] : prev.filter((x) => x !== t.name)))
-                        setFailAction('none')
                       }}
                       aria-label={`target ${t.name}`}
                     />
-                    <span className="truncate">
+                    <span className="truncate" title={(t.steps ?? []).join(' → ')}>
                       {t.name} <span className="text-zinc-600">{t.arch}</span>
+                      {t.nodes ? <span className="text-zinc-600"> @{t.nodes.join(',')}</span> : null}
                     </span>
                   </label>
                 )
@@ -1339,25 +1408,6 @@ function StartBuildDialog({
               ) : null}
             </div>
           </fieldset>
-
-          <div>
-            <label className="mb-1 block font-mono text-[10px] uppercase tracking-wider text-zinc-500">inject failure (optional)</label>
-            <Select value={failAction} onValueChange={setFailAction} disabled={actionOptions.length === 0}>
-              <SelectTrigger className="h-8 border-zinc-700 bg-zinc-950 font-mono text-xs" aria-label="Inject failure into action">
-                <SelectValue placeholder={actionOptions.length === 0 ? 'pick targets first' : 'none'} />
-              </SelectTrigger>
-              <SelectContent className="border-zinc-800 bg-zinc-900 text-zinc-200" style={TERMINAL_VARS}>
-                <SelectItem value="none" className="font-mono text-xs">
-                  none
-                </SelectItem>
-                {actionOptions.map((a) => (
-                  <SelectItem key={a} value={a} className="font-mono text-xs">
-                    {a}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
 
           <div>
             <label className="mb-1 block font-mono text-[10px] uppercase tracking-wider text-zinc-500">retries</label>
@@ -1381,7 +1431,7 @@ function StartBuildDialog({
 
           <label className="flex cursor-pointer items-center gap-2 font-mono text-[11px] text-zinc-400">
             <Checkbox checked={noCache} onCheckedChange={(c) => setNoCache(c === true)} aria-label="Bypass CAS cache" />
-            noCache — bypass the CAS layer
+            noCache — run every step even if it already succeeded for this revision
           </label>
         </div>
 
@@ -1395,7 +1445,7 @@ function StartBuildDialog({
           </Button>
           <Button
             onClick={start}
-            disabled={busy}
+            disabled={busy || !canBuild || projects.length === 0}
             className="bg-amber-500 font-mono text-xs text-zinc-950 hover:bg-amber-400"
           >
             {busy ? 'starting…' : '▶ start'}
@@ -1412,6 +1462,7 @@ function DagTab({
   selectedBuildId,
   selectBuild,
   projects,
+  info,
   openStart,
   setOpenStart,
 }: {
@@ -1420,6 +1471,7 @@ function DagTab({
   selectedBuildId: string | null
   selectBuild: (id: string) => void
   projects: FesterProject[]
+  info: FesterInfo | null
   openStart: boolean
   setOpenStart: (o: boolean) => void
 }) {
@@ -1587,8 +1639,9 @@ function DagTab({
             {rows.map((a) => (
               <tr
                 key={a.name}
+                onClick={() => setFocused(a.name === focused ? null : a.name)}
                 className={cn(
-                  'border-t border-zinc-800/60',
+                  'cursor-pointer border-t border-zinc-800/60',
                   focused === a.name && 'bg-zinc-800/60',
                   a.name === focused && 'outline outline-1 outline-zinc-700',
                 )}
@@ -1614,10 +1667,15 @@ function DagTab({
         </table>
       </div>
 
+      {focused && selectedBuildId ? (
+        <StepOutput buildId={selectedBuildId} action={focused} live={isRunning} onClose={() => setFocused(null)} />
+      ) : null}
+
       <StartBuildDialog
         open={openStart}
         onOpenChange={setOpenStart}
         projects={projects}
+        info={info}
         onStarted={(id) => selectBuild(id)}
       />
     </div>
@@ -2689,7 +2747,7 @@ function FesterApp() {
   )
   const health = usePoll(
     async () => {
-      const res = await festerApi<{ version?: string; nodes?: number; uptime_s?: number }>('/api/health')
+      const res = await festerApi<FesterInfo>('/api/health')
       return res.ok ? res.data : null
     },
     [],
@@ -2882,6 +2940,7 @@ function FesterApp() {
             selectedBuildId={selectedBuildId}
             selectBuild={selectBuild}
             projects={projectsData ?? []}
+            info={health ?? null}
             openStart={openStart}
             setOpenStart={setOpenStart}
           />
@@ -2924,6 +2983,7 @@ function FesterApp() {
           open={openStart}
           onOpenChange={setOpenStart}
           projects={projectsData ?? []}
+          info={health ?? null}
           onStarted={(id) => {
             selectBuild(id)
             setTab('dag')

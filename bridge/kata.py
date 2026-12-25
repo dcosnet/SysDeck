@@ -29,7 +29,10 @@ fabricated records:
   pxe-status          real PXE/TFTP status: systemctl is-active
                       dnsmasq + test -d /srv/tftp + ls
                       /srv/tftp/pxelinux.cfg/.
-  qcrows-list         list QCrows images in /usr/share/sysdeck/kata/qcrows/.
+  qcrows-list         list QCrows images in /usr/share/qcrows/ (the
+                      production "enabled" view).  Activation symlinks
+                      promoted from a dev pool (e.g. /mnt/AI/exports/
+                      qcrows by ai-lsc) are followed and flagged.
                       Format-aware per the cockpit-kata master spec
                       (qcrows-spec.md v0.2.0): each .qcrows/.qcrows.gz/
                       .tar.gz entry is opened IN MEMORY and its
@@ -72,8 +75,9 @@ SECURITY HARDENING (v0.0.36 + v0.0.37):
   - HTTP requests to kata-monitor use urllib with a 5s timeout and
     reject redirects (no SSRF). CVE-2020-35850 lesson.
   - No eval / pickle / yaml.unsafe_load. CVE-2019-15642 lesson.
-  - Path resolution with realpath + startswith base check for the
-    qcrows-list / qcrows-export paths. CVE-2022-30708 lesson.
+  - Path resolution with realpath + containment check for the
+    qcrows paths (QCROWS_DIR plus the sanctioned dev pools).
+    CVE-2022-30708 lesson.
 
 Usage:
     python3 /usr/lib/sysdeck/bridge/kata.py list
@@ -111,8 +115,20 @@ KATA_MONITOR_TIMEOUT = 5  # seconds
 KATA_GO_SHIM_DIR = Path("/run/vc/sbs")
 KATA_RUST_SHIM_DIR = Path("/run/kata")
 
-# QCrows kernel bundle directory (shipped by sysdeck-kata package).
-QCROWS_DIR = Path("/usr/share/sysdeck/kata/qcrows")
+# QCrows production bundle directory — the "enabled" view this panel
+# lists (nginx sites-enabled semantics). Images appear here either as
+# plain files dropped by any producer, or as activation symlinks
+# promoted from a development pool by the producer's tooling (ai-lsc's
+# Container Stacks tab promotes from /mnt/AI/exports/qcrows).
+QCROWS_DIR = Path("/usr/share/qcrows")
+
+# Sanctioned development pools: realpaths of activation symlinks in
+# QCROWS_DIR may resolve under these (the symlink IS the enablement —
+# the dev image is never moved or copied). Anything else — a symlink
+# escaping to /etc, /home, … — is rejected by the containment check.
+QCROWS_SOURCE_DIRS = (
+    Path("/mnt/AI/exports/qcrows"),
+)
 
 # v0.0.37 security helpers (reused from firewall.py via import).
 # We import them to keep ONE source of truth for the hardening.
@@ -595,7 +611,7 @@ def cmd_pxe_status(_args: list[str]) -> dict[str, Any]:
 # format for Kata Containers, master-implemented in cockpit-kata
 # (qcrows-spec.md + qcrows-pack / qcrows-verify / qcrows-inspect).
 # SysDeck is a *consumer*: it reads the real archives from
-# /usr/share/sysdeck/kata/qcrows/ in memory (no extraction to disk —
+# /usr/share/qcrows/ in memory (no extraction to disk —
 # nothing executable is ever materialized from an image here) and
 # mirrors the master tools' verification semantics.
 
@@ -771,15 +787,23 @@ def _qcrows_image_info(path: Path) -> dict[str, Any]:
 
 
 def _qcrows_resolve(args: list[str]) -> Path | None:
-    """Resolve a user-supplied bundle filename safely under QCROWS_DIR.
+    """Resolve a user-supplied bundle filename safely.
 
-    Filename validation + realpath containment — the same hardening
-    the qcrows-list path applies.  Returns None (and the caller
-    reports the error) on any traversal / invalid name.
+    Production entries live directly under QCROWS_DIR or are
+    activation symlinks whose realpath must land under QCROWS_DIR or
+    one of the sanctioned development pools (QCROWS_SOURCE_DIRS).
+    Filename validation + realpath containment against every allowed
+    base — a symlink escaping outside all of them is rejected
+    (CVE-2022-30708 lesson applies unchanged).
     """
     if not args or not _validate_filename(args[0]):
         return None
-    return _resolve_path_under_base(str(QCROWS_DIR / args[0]), QCROWS_DIR)
+    link = QCROWS_DIR / args[0]
+    for base in (QCROWS_DIR, *QCROWS_SOURCE_DIRS):
+        resolved = _resolve_path_under_base(str(link), base)
+        if resolved is not None:
+            return resolved
+    return None
 
 
 # ── Subcommand: qcrows-list ────────────────────────────────────────
@@ -790,21 +814,37 @@ def _qcrows_resolve(args: list[str]) -> Path | None:
 
 
 def cmd_qcrows_list(_args: list[str]) -> list[dict[str, Any]]:
-    """List QCrows images in /usr/share/sysdeck/kata/qcrows/.
+    """List QCrows images in /usr/share/qcrows/ (the enabled view).
 
     Each entry: {filename, path, size_bytes, size_mb, mtime, qcrows,
     format_version?, image?, kernel?, rootfs?, hypervisors?, menu?,
-    error?}.  Returns [] if the directory doesn't exist (empty state,
-    NOT mock).
+    linked?, source?, error?}.  Activation symlinks promoted from a
+    development pool carry linked: true + source: <realpath>; broken
+    activation symlinks (dev image deleted) are surfaced with an
+    error note instead of vanishing.  Returns [] if the directory
+    doesn't exist (empty state, NOT mock).
     """
     if not QCROWS_DIR.is_dir():
         return []
     bundles: list[dict[str, Any]] = []
     try:
         for entry in sorted(QCROWS_DIR.iterdir()):
-            if not entry.is_file():
-                continue
             if not entry.name.endswith((".qcrows", ".qcrows.gz", ".tar.gz", ".tgz")):
+                continue
+            linked = entry.is_symlink()
+            if linked and not entry.exists():
+                bundles.append({
+                    "filename": entry.name,
+                    "path": str(entry),
+                    "size_bytes": 0,
+                    "size_mb": 0.0,
+                    "mtime": entry.lstat().st_mtime,
+                    "qcrows": False,
+                    "linked": True,
+                    "error": "broken activation symlink (dev image missing)",
+                })
+                continue
+            if not entry.is_file():
                 continue
             stat = entry.stat()
             record: dict[str, Any] = {
@@ -813,7 +853,10 @@ def cmd_qcrows_list(_args: list[str]) -> list[dict[str, Any]]:
                 "size_bytes": stat.st_size,
                 "size_mb": round(stat.st_size / (1024 * 1024), 2),
                 "mtime": stat.st_mtime,
+                "linked": linked,
             }
+            if linked:
+                record["source"] = os.path.realpath(entry)
             record.update(_qcrows_image_info(entry))
             bundles.append(record)
     except (PermissionError, OSError):
@@ -860,6 +903,38 @@ def cmd_qcrows_inspect(args: list[str]) -> dict[str, Any]:
 # In-memory mirror of cockpit-kata's qcrows-verify: nothing is
 # extracted to disk, no `file` subprocess is spawned (kernel magic is
 # checked on bytes), and the hash walk streams members.
+
+# Version gate — identical rule to the master qcrows-verify: reject
+# format_version newer than this verifier knows (0.2.x), warn on
+# legacy (<0.2.0), pass 0.2.x.  Uniform across every verifier.
+_KNOWN_FORMAT_VERSION = (0, 2)
+
+
+def _qcrows_format_version_gate(fmt_ver: Any) -> dict[str, Any]:
+    m = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", str(fmt_ver or ""))
+    if fmt_ver is None:
+        return {"passed": False, "detail": "missing"}
+    if not m:
+        return {
+            "passed": False,
+            "detail": f"unparseable: {fmt_ver!r} (expected X.Y.Z)",
+        }
+    major, minor = int(m.group(1)), int(m.group(2))
+    if (major, minor) > _KNOWN_FORMAT_VERSION:
+        return {
+            "passed": False,
+            "detail": (
+                f"unsupported format_version {fmt_ver} "
+                f"(this verifier knows 0.2.x)"
+            ),
+        }
+    result: dict[str, Any] = {"passed": True, "detail": str(fmt_ver)}
+    if (major, minor) < _KNOWN_FORMAT_VERSION:
+        result["warning"] = (
+            f"legacy format_version {fmt_ver} "
+            f"(kernel required since 0.2.0)"
+        )
+    return result
 
 
 def cmd_qcrows_verify(args: list[str]) -> dict[str, Any]:
@@ -916,6 +991,13 @@ def cmd_qcrows_verify(args: list[str]) -> dict[str, Any]:
                 ok_magic, magic_kind = _qcrows_kernel_magic_ok(blob)
                 check("kernel binary format valid", ok_magic,
                       f"{kernel_member} ({magic_kind})")
+                # Master qcrows-verify warns when the kernel binary
+                # exceeds 100 MiB (TarInfo.size — no member read needed).
+                kernel_mb = members[kernel_member].size // (1024 * 1024)
+                if kernel_mb > 100:
+                    warnings.append(
+                        f"kernel exceeds 100MiB ({kernel_mb}MiB)",
+                    )
             else:
                 check("kernel binary found", False,
                       "kernel/vmlinuz|vmlinux missing (required in v0.2+)")
@@ -949,14 +1031,35 @@ def cmd_qcrows_verify(args: list[str]) -> dict[str, Any]:
                 warnings.append(
                     "no initrd found (one of initrd/cramfs is recommended)",
                 )
+            # 5b. boot-params.conf — optional; the master verifier warns
+            # on potentially dangerous parameters (security hardening
+            # flags turned off at boot).
+            if "boot-params.conf" in members:
+                bp_text = _qcrows_read_member(
+                    tf, members["boot-params.conf"],
+                ).decode("utf-8", errors="replace")
+                if re.search(
+                    r"module\.sig_enforce=0|nokaslr|nopti|nosmap|nosmep",
+                    bp_text,
+                ):
+                    warnings.append(
+                        "potentially dangerous kernel parameters in "
+                        "boot-params.conf",
+                    )
             # 6. metadata fields
             if "metadata.toml" in members:
                 meta = _qcrows_parse_toml(_qcrows_read_member(
                     tf, members["metadata.toml"],
                 ).decode("utf-8", errors="replace"))
                 fmt_ver = meta.get("qcrows", {}).get("format_version")
-                check("metadata format_version", fmt_ver is not None,
-                      str(fmt_ver or "missing"))
+                # Version gate (master qcrows-verify parity): reject
+                # versions newer than this verifier knows (0.2.x),
+                # warn on legacy (<0.2.0), pass 0.2.x.
+                gate = _qcrows_format_version_gate(fmt_ver)
+                check("metadata format_version", gate["passed"],
+                      gate["detail"])
+                if gate.get("warning"):
+                    warnings.append(gate["warning"])
                 hypers = meta.get("image", {}).get(
                     "compatibility", {},
                 ).get("hypervisors", [])

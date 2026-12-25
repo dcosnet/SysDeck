@@ -2,15 +2,11 @@
  * SysDeck - Service / Port Editor Panel (v0.0.47)
  * Author: Jeremy Anderson (https://dcos.net)
  *
- * v0.0.47 — PROMOTED TO ITS OWN SIDEBAR ENTRY. Per user directive:
- * "we should move the service/ports editor to its own module entry
- * for ease of access." The editor previously lived as a card at the
- * bottom of the Firewall panel (v0.0.44); v0.0.47 lifts it into a
- * first-class sidebar entry at order 45 so the operator can manage
- * service ports without scrolling past the firewall ruleset table.
+ * Its own sidebar entry (order 45), so service ports are managed
+ * without scrolling past the firewall ruleset table.
  *
- * The bridge surface is `bridge.services.*` — a thin proxy (added in
- * v0.0.47) over the existing firewall.py subcommands: services,
+ * The bridge surface is `bridge.services.*` — a thin proxy over the
+ * firewall.py subcommands: services,
  * service-info, set-service-port, restart-service. No new bridge
  * helper file was needed; the SERVICES_REGISTRY, atomic-write logic,
  * and CONFIG_BASE_DIRS allowlist remain in bridge/firewall.py as the

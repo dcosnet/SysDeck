@@ -18,7 +18,7 @@ every backend choice below):
 
 Fedora/RHEL (osbuild-composer / composer-cli) is out of scope:
 osbuild-composer is not packaged for Arch or Debian. mkosi and vmdb2
-are the canonical equivalents and are invoked as
+are the standard equivalents and are invoked as
 separate processes via subprocess — the suite (MIT) and the image
 builders remain independent programs. No builder code is bundled.
 
@@ -1636,8 +1636,8 @@ def _write_packages_live_build(profile_dir: Path, packages: list[str], mode: str
         return {"error": str(exc)}
 
     if mode == "replace":
-        # Remove any existing sysdeck.list files (including ones we
-        # wrote previously under variant names like sysdeck-<n>.list).
+        # Remove every sysdeck.list file, including variant names
+        # like sysdeck-<n>.list.
         # We do NOT touch other .list files that shipped with the
         # baseline profile — those are the distro's responsibility.
         try:

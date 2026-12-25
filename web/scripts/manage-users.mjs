@@ -14,7 +14,7 @@
 //   bun scripts/manage-users.mjs enable <username>
 //   bun scripts/manage-users.mjs remove <username>
 //
-// Run from web/ (the db path comes from DATABASE_URL, default ../db/custom.db).
+// Run from web/ (the db path comes from DATABASE_URL, default ../db/sysdeck.db).
 import { createInterface } from 'node:readline'
 import { randomBytes, scryptSync } from 'node:crypto'
 import { existsSync, mkdirSync } from 'node:fs'
@@ -25,7 +25,7 @@ import path from 'node:path'
 // schema is fixed, so hand-rolled SQL beats shipping prisma here.
 import { Database } from 'bun:sqlite'
 
-const dbUrl = process.env.DATABASE_URL ?? 'file:../db/custom.db'
+const dbUrl = process.env.DATABASE_URL ?? 'file:../db/sysdeck.db'
 const dbFile = dbFileOf(dbUrl)
 
 function dbFileOf(url) {

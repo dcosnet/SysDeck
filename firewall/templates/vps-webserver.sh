@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 #
 # Name: vps-webserver
-# Description: Service-aware firewall for VPS web servers. Auto-detects SSH, Caddy, Varnish, Forgejo and adapts rules accordingly. Varnish-on-80 + Caddy-HTTP-on-8080 (loopback) is the explicit default cache topology per v0.0.47. Aggressive SSH rate limiting when pubkey-only auth is detected.
+# Description: Service-aware firewall for VPS web servers. Auto-detects SSH, Caddy, Varnish, git server and adapts rules accordingly. Varnish-on-80 + Caddy-HTTP-on-8080 (loopback) is the explicit default cache topology per v0.0.47. Aggressive SSH rate limiting when pubkey-only auth is detected.
 # Distro: arch,debian
-# Services: ssh,caddy,varnish,forgejo
+# Services: ssh,caddy,varnish,git-server
 #
 # ============================================================================
 #  nftables-firewall.sh - Service-Aware Firewall for Debian/Arch
 # ============================================================================
-#  Auto-detects: Caddy, Varnish, Forgejo, SSH
+#  Auto-detects: Caddy, Varnish, git server, SSH
 #  Adapts rules based on running services
 #
 #  v0.0.47: When Varnish is detected, the DEFAULT topology is now
@@ -89,91 +89,53 @@ has_cmd() {
     command -v "$1" &>/dev/null
 }
 
-# Detect Forgejo configuration
-detect_forgejo() {
-    FORGEJO_DETECTED="no"
-    FORGEJO_HTTP_PORT=""
-    FORGEJO_SSH_PORT=""
-    FORGEJO_SSH_ENABLED="no"
+# Detect a self-hosted git server (git server or Gitea: same app.ini format)
+detect_git_server() {
+    GITSRV_DETECTED="no"
+    GITSRV_HTTP_PORT=""
+    GITSRV_SSH_PORT=""
+    GITSRV_SSH_ENABLED="no"
 
-    # Check if Forgejo is running
-    if ! svc_active forgejo && ! proc_running forgejo; then
-        log_debug "Forgejo not detected"
+    # service / process names of the supported git servers
+    local names=(forgejo gitea) name="" n
+    for n in "${names[@]}"; do
+        if svc_active "$n" || proc_running "$n"; then name="$n"; break; fi
+    done
+    if [[ -z "$name" ]]; then
+        log_debug "git server not detected"
         return
     fi
+    GITSRV_DETECTED="yes"
+    log_debug "git server process detected: $name"
 
-    FORGEJO_DETECTED="yes"
-    log_debug "Forgejo process detected"
-
-    # Find app.ini location
-    local config_paths=()
-    case "$OS_FAMILY" in
-        debian)
-            config_paths=(
-                "/etc/forgejo/app.ini"
-                "/etc/gitea/app.ini"  # Migration from Gitea
-            )
-            ;;
-        arch)
-            config_paths=(
-                "/etc/forgejo/app.ini"
-                "/etc/gitea/app.ini"
-                "/var/lib/forgejo/custom/conf/app.ini"
-            )
-            ;;
-    esac
-
-    # Also check common locations
-    config_paths+=(
-        "/var/lib/forgejo/custom/conf/app.ini"
-        "/var/lib/gitea/custom/conf/app.ini"
-        "${HOME}/forgejo/conf/app.ini"
+    # first app.ini found wins: system config, then data-dir config, then home
+    local candidates=(
+        "/etc/${name}/app.ini"
+        "/var/lib/${name}/custom/conf/app.ini"
+        "${HOME}/${name}/conf/app.ini"
     )
-
-    local config_file=""
-    for path in "${config_paths[@]}"; do
-        if [[ -f "$path" ]]; then
-            config_file="$path"
-            break
-        fi
+    local config_file="" path
+    for path in "${candidates[@]}"; do
+        [[ -f "$path" ]] && { config_file="$path"; break; }
     done
 
-    if [[ -n "$config_file" ]]; then
-        log_debug "Forgejo config: $config_file"
-
-        # Parse HTTP port (default 3000)
-        FORGEJO_HTTP_PORT="$(grep -oP '^\s*HTTP_PORT\s*=\s*\K.*' "$config_file" 2>/dev/null | \
-                             tr -d ' "' | head -1)"
-        FORGEJO_HTTP_PORT="${FORGEJO_HTTP_PORT:-3000}"
-
-        # Parse SSH port (default 22, but often 2222 for separate sshd)
-        FORGEJO_SSH_PORT="$(grep -oP '^\s*SSH_PORT\s*=\s*\K.*' "$config_file" 2>/dev/null | \
-                            tr -d ' "' | head -1)"
-        FORGEJO_SSH_PORT="${FORGEJO_SSH_PORT:-22}"
-
-        # Check if SSH server is enabled
-        local ssh_disabled
-        ssh_disabled="$(grep -oP '^\s*START_SSH_SERVER\s*=\s*\K.*' "$config_file" 2>/dev/null | \
-                        tr -d ' "' | tr '[:upper:]' '[:lower:]')"
-
-        if [[ "$ssh_disabled" != "false" && "$FORGEJO_SSH_PORT" != "22" ]]; then
-            FORGEJO_SSH_ENABLED="yes"
-        elif [[ "$ssh_disabled" == "true" ]]; then
-            FORGEJO_SSH_ENABLED="no"
-        elif [[ "$FORGEJO_SSH_PORT" == "22" ]]; then
-            # If using port 22, Forgejo SSH is likely handled by system sshd
-            FORGEJO_SSH_ENABLED="no"
-        else
-            FORGEJO_SSH_ENABLED="yes"
-        fi
+    if [[ -z "$config_file" ]]; then
+        log_debug "git server config not found, using defaults"
+        GITSRV_HTTP_PORT="3000"
+        GITSRV_SSH_PORT="2222"
+        GITSRV_SSH_ENABLED="yes"
     else
-        log_debug "Forgejo config not found, using defaults"
-        FORGEJO_HTTP_PORT="3000"
-        FORGEJO_SSH_PORT="2222"
-        FORGEJO_SSH_ENABLED="yes"
+        log_debug "git server config: $config_file"
+        GITSRV_HTTP_PORT="$(grep -oP '^\s*HTTP_PORT\s*=\s*\K.*' "$config_file" 2>/dev/null | tr -d ' "' | head -1)"
+        GITSRV_HTTP_PORT="${GITSRV_HTTP_PORT:-3000}"
+        GITSRV_SSH_PORT="$(grep -oP '^\s*SSH_PORT\s*=\s*\K.*' "$config_file" 2>/dev/null | tr -d ' "' | head -1)"
+        GITSRV_SSH_PORT="${GITSRV_SSH_PORT:-22}"
+        # On port 22 the system sshd serves git; any other port is the git
+        # server's own SSH listener and gets its own rules.
+        [[ "$GITSRV_SSH_PORT" != "22" ]] && GITSRV_SSH_ENABLED="yes"
     fi
 
-    log_info "Forgejo detected: HTTP=:${FORGEJO_HTTP_PORT}, SSH=${FORGEJO_SSH_ENABLED:+:}${FORGEJO_SSH_PORT}"
+    log_info "git server ($name) detected: HTTP=:${GITSRV_HTTP_PORT}, SSH=${GITSRV_SSH_ENABLED:+:}${GITSRV_SSH_PORT}"
 }
 
 # Detect Caddy
@@ -346,7 +308,7 @@ detect_all_services() {
     log_info "Detecting services..."
 
     detect_ssh
-    detect_forgejo
+    detect_git_server
     detect_caddy
     detect_varnish
 
@@ -358,7 +320,7 @@ detect_all_services() {
     echo "| OS: ${OS_NAME}"
     echo "+-----------------------------------------------------+"
     echo "| SSH:       ${SSH_DETECTED}  Port: ${SSH_PORT}  Pubkey: ${SSH_PUBKEY_ONLY}"
-    echo "| Forgejo:   ${FORGEJO_DETECTED}  HTTP: ${FORGEJO_HTTP_PORT:-N/A}  SSH: ${FORGEJO_SSH_PORT:-N/A} (${FORGEJO_SSH_ENABLED})"
+    echo "| Git server: ${GITSRV_DETECTED}  HTTP: ${GITSRV_HTTP_PORT:-N/A}  SSH: ${GITSRV_SSH_PORT:-N/A} (${GITSRV_SSH_ENABLED})"
     echo "| Caddy:     ${CADDY_DETECTED}  HTTP: ${CADDY_HTTP_PORT}  HTTPS: ${CADDY_HTTPS_PORT}"
     echo "| Varnish:   ${VARNISH_DETECTED}  Port: ${VARNISH_PORT}"
     echo "+-----------------------------------------------------+"
@@ -438,10 +400,10 @@ SSH_DETECTED="no"
 SSH_PORT="22"
 SSH_PUBKEY_ONLY="unknown"
 
-FORGEJO_DETECTED="no"
-FORGEJO_HTTP_PORT=""
-FORGEJO_SSH_PORT=""
-FORGEJO_SSH_ENABLED="no"
+GITSRV_DETECTED="no"
+GITSRV_HTTP_PORT=""
+GITSRV_SSH_PORT=""
+GITSRV_SSH_ENABLED="no"
 
 CADDY_DETECTED="no"
 CADDY_HTTP_PORT="80"
@@ -542,17 +504,17 @@ build_tcp_ports() {
     # Varnish
     [[ "$VARNISH_DETECTED" == "yes" ]] && ports+=("$VARNISH_PORT")
 
-    # Forgejo HTTP (if not proxied through Caddy)
-    if [[ "$FORGEJO_DETECTED" == "yes" ]]; then
+    # git server HTTP (if not proxied through Caddy)
+    if [[ "$GITSRV_DETECTED" == "yes" ]]; then
         # Only expose if not behind Caddy
-        # Most setups proxy Forgejo through Caddy, so we skip this
+        # Most setups proxy git server through Caddy, so we skip this
         # Uncomment if you need direct access:
-        # ports+=("$FORGEJO_HTTP_PORT")
+        # ports+=("$GITSRV_HTTP_PORT")
         :
     fi
 
-    # Forgejo SSH
-    [[ "$FORGEJO_SSH_ENABLED" == "yes" ]] && ports+=("$FORGEJO_SSH_PORT")
+    # git server SSH
+    [[ "$GITSRV_SSH_ENABLED" == "yes" ]] && ports+=("$GITSRV_SSH_PORT")
 
     # Deduplicate and output
     printf '%s\n' "${ports[@]}" | sort -un | tr '\n' ',' | sed 's/,$//'
@@ -573,9 +535,9 @@ build_internal_tcp_ports() {
         ports+=("$CADDY_HTTP_PORT")
     fi
 
-    # Forgejo HTTP if proxied through Caddy (localhost access)
-    if [[ "$FORGEJO_DETECTED" == "yes" ]]; then
-        ports+=("$FORGEJO_HTTP_PORT")
+    # git server HTTP if proxied through Caddy (localhost access)
+    if [[ "$GITSRV_DETECTED" == "yes" ]]; then
+        ports+=("$GITSRV_HTTP_PORT")
     fi
 
     printf '%s\n' "${ports[@]}" | sort -un | tr '\n' ',' | sed 's/,$//'
@@ -602,7 +564,7 @@ generate_rules() {
 
 # ${TABLE_NAME} - Generated ${TIMESTAMP}
 # OS: ${OS_NAME}
-# SSH: ${SSH_DETECTED:+:${SSH_PORT}} ${FORGEJO_DETECTED:+Forgejo SSH: :${FORGEJO_SSH_PORT}}
+# SSH: ${SSH_DETECTED:+:${SSH_PORT}} ${GITSRV_DETECTED:+git server SSH: :${GITSRV_SSH_PORT}}
 # Web: ${VARNISH_DETECTED:+Varnish:${VARNISH_PORT} -> }Caddy:${CADDY_HTTP_PORT}/${CADDY_HTTPS_PORT}
 
 # Table-scoped reset: foreign tables (docker, libvirt, systemd-networkd)
@@ -715,12 +677,12 @@ table inet ${TABLE_NAME} {
         tcp dport $SSH_PORT ct state new add @ssh_abuse { ip saddr } drop comment \"SSH brute force\"
         "; fi)
 
-        # ---- Forgejo SSH (separate from system SSH) ----
-        $(if [[ "$FORGEJO_SSH_ENABLED" == "yes" ]]; then echo "
-        # Forgejo SSH
-        tcp dport $FORGEJO_SSH_PORT ip saddr @ssh_abuse drop comment \"Forgejo SSH banned\"
-        tcp dport $FORGEJO_SSH_PORT ct state new limit rate ${ssh_rate_limit} burst 5 accept
-        tcp dport $FORGEJO_SSH_PORT ct state new add @ssh_abuse { ip saddr } drop comment \"Forgejo SSH brute force\"
+        # ---- git server SSH (separate from system SSH) ----
+        $(if [[ "$GITSRV_SSH_ENABLED" == "yes" ]]; then echo "
+        # git server SSH
+        tcp dport $GITSRV_SSH_PORT ip saddr @ssh_abuse drop comment \"git server SSH banned\"
+        tcp dport $GITSRV_SSH_PORT ct state new limit rate ${ssh_rate_limit} burst 5 accept
+        tcp dport $GITSRV_SSH_PORT ct state new add @ssh_abuse { ip saddr } drop comment \"git server SSH brute force\"
         "; fi)
 
         # ---- Public TCP services ----
@@ -961,7 +923,7 @@ Auto-detects and configures rules for:
   o SSH (with pubkey-only aggressive rate limiting)
   o Caddy (HTTP/HTTPS, with or without Varnish)
   o Varnish (auto-detects, adjusts Caddy ports)
-  o Forgejo (HTTP via proxy, dedicated SSH if configured)
+  o git server (HTTP via proxy, dedicated SSH if configured)
 
 Usage: nftables-firewall.sh <command>
 
@@ -985,8 +947,8 @@ Architecture:
                    Client -> :443 Caddy -> Backend
   Without Varnish: Client -> :80/:443 Caddy -> Backend
 
-  Forgejo SSH (if enabled) is exposed directly on its port.
-  Forgejo HTTP is expected to be proxied through Caddy.
+  git server SSH (if enabled) is exposed directly on its port.
+  git server HTTP is expected to be proxied through Caddy.
 
 Supported OS: Debian 12+, Ubuntu 22.04+, Arch Linux
 HELP

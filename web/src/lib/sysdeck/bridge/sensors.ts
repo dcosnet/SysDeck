@@ -1,7 +1,7 @@
 // SysDeck bridge — sensors (hardware sensor readings, all live)
 // Port of bridge/sensors.py: the cockpit edition shells out to
 // `sensors -j` (lm-sensors). The web edition does exactly the same:
-//   1. `sensors -j` when lm-sensors is installed (the canonical source,
+//   1. `sensors -j` when lm-sensors is installed (the authoritative source,
 //      chip labels and all — identical to the cockpit panel)
 //   2. otherwise it reads the same sysfs sources lm-sensors itself
 //      reads (/sys/class/hwmon/hwmon*/*_input with *_label + *_crit,
@@ -24,7 +24,7 @@ interface SensorAdapter {
   readings: SensorReading[]
 }
 
-// ── `sensors -j` (lm-sensors canonical JSON) ─────────────────────────
+// ── `sensors -j` (lm-sensors standard JSON) ─────────────────────────
 
 interface SensorsJson {
   [chip: string]: {

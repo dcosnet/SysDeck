@@ -20,6 +20,7 @@ export const PANEL_MAP: Record<string, ComponentType> = {
   firewall: lazy(() => import('./panels/firewallPanel')),
   netsec: lazy(() => import('./panels/netsecPanel')),
   integrity: lazy(() => import('./panels/integrityPanel')),
+  security: lazy(() => import('./panels/securityPanel')),
   vault: lazy(() => import('./panels/vaultPanel')),
   auth: lazy(() => import('./panels/authPanel')),
   hwalert: lazy(() => import('./panels/hwalertPanel')),
@@ -36,6 +37,5 @@ export const PANEL_MAP: Record<string, ComponentType> = {
   photos: lazy(() => import('./panels/photosPanel')),
   monitoring: lazy(() => import('./panels/monitoringPanel')),
   modules: lazy(() => import('./panels/modulesPanel')),
-  klanker: lazy(() => import('./panels/klankerPanel')),
   cockpit: lazy(() => import('./panels/cockpitModulesPanel').then((m) => ({ default: m.CockpitModulesPanel }))),
 }

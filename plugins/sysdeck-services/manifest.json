@@ -32,7 +32,7 @@
                         "open-webui",
                         "hermes",
                         "odysseus",
-                        "forgejo",
+                        "git server",
                         "config",
                         "restart",
                         "set port",

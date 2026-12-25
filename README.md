@@ -1,7 +1,7 @@
 # SysDeck
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-0.4.6-orange.svg)](#)
+[![Version](https://img.shields.io/badge/version-0.4.8-orange.svg)](#)
 [![Next.js](https://img.shields.io/badge/Next.js-16-black.svg)](https://nextjs.org)
 [![Runtime](https://img.shields.io/badge/runtime-Bun-f9f1e0.svg)](https://bun.sh)
 [![Python](https://img.shields.io/badge/python-3.9%2B-3776AB.svg)](#)
@@ -10,7 +10,7 @@
 **A standalone Linux operations console — Unix-account login, real host state, no fabricated data. Cockpit is optional: the same module catalog loads there too.**
 
 Author: **Jeremy Anderson** · <info@dcos.net> · <https://dcos.net> · [github.com/dcosnet/SysDeck](https://github.com/dcosnet/SysDeck)
-Version: **0.4.6** · License: **MIT**
+Version: **0.4.8** · License: **MIT**
 
 ![SysDeck — the standalone console, Overview panel](docs/screenshots/overview.png)
 
@@ -36,7 +36,7 @@ Version: **0.4.6** · License: **MIT**
 
 ## What this is
 
-SysDeck is a browser-native operations console for Linux servers. One process serves **thirty-one panels** — containers, firewall, integrity auditing, network security, encryption vaults, fleet compute, Kata sandboxes, firmware, image building, mining, sensors, benchmarking, package management across ten package managers, policy and permissions, database control, media servers, photo libraries, remote filesystems, DAG build orchestration, and the AI gateway — and every panel reads the host as it actually is: `/proc` and `/sys` collectors, `systemctl`, `lsblk`, `nft`, the real package manager, live service APIs. Nothing in the codebase is demo, mock, or seeded; when a backend is absent the panel says so and shows install guidance.
+SysDeck is a browser-native operations console for Linux servers. One process serves **thirty-one panels** — the OscillateOS security engine, containers, firewall, integrity auditing, network security, encryption vaults, fleet compute, Kata sandboxes, firmware, image building, mining, sensors, benchmarking, package management across ten package managers, policy and permissions, database control, media servers, photo libraries, remote filesystems, and DAG build orchestration — and every panel reads the host as it actually is: `/proc` and `/sys` collectors, `systemctl`, `lsblk`, `nft`, the real package manager, live service APIs. Nothing in the codebase is demo, mock, or seeded; when a backend is absent the panel says so and shows install guidance.
 
 You sign in with your **Unix account** — the username and password are verified by the host's own PAM stack, exactly the mechanism Cockpit uses at its own login screen. The host decides; the console keeps no password data of its own. Sessions are user-bound HMAC cookies, login failures are rate-limited per-IP and per-username, and mutating commands require an admin session by default.
 
@@ -49,8 +49,8 @@ The same module catalog also ships as a **Cockpit plugin suite** — 27 standalo
 | Shape | Use case | Lives at |
 |-------|----------|----------|
 | **Standalone web console** (default) | Run the whole console in the browser — no Cockpit on the host at all | `web/` · one process on `:3000` |
-| **Cockpit plugin suite** (optional) | Drop the same 27 domain modules into an existing Cockpit install | `/usr/share/cockpit/sysdeck-*/` · `https://<host>:9090` |
-| **Master tarball** | Both shapes + vendored services in one bundle | `sysdeck-0.4.5-master.tar.bz2` (`make master`) |
+| **Cockpit plugin suite** (optional) | Drop the same 28 domain modules into an existing Cockpit install | `/usr/share/cockpit/sysdeck-*/` · `https://<host>:9090` |
+| **Master tarball** | Both shapes + vendored services in one bundle | `sysdeck-0.4.8-master.tar.bz2` (`make master`) |
 
 The parity rule runs both directions. Every domain module in the console has a counterpart plugin in `plugins/sysdeck-*/`, and the packages module, for instance, runs the same ten-manager step-down (pacman, emerge, lunar, sorcery, xbps, apk, zypper, dnf/yum, apt) with the same parsers and fixture tests on both sides. The console additionally detects every *installed* cockpit module on the host — distro modules like cockpit-machines and cockpit-podman, addons, anything with a `menu` entry in its manifest — and loads each into its own sidebar. Install a cockpit module on the box, and it shows up in the console; no cockpit login required to browse it.
 
@@ -62,7 +62,7 @@ The parity rule runs both directions. Every domain module in the console has a c
         ┌─────────────────────┴──────────────────────┐
         │                                            │
   web console (default)                    Cockpit plugin suite (optional)
-  web/ · Next.js 16 · React 19 · Bun        plugins/ · 27 static plugins
+  web/ · Next.js 16 · React 19 · Bun        plugins/ · 28 static plugins
   one process on :3000                      /usr/share/cockpit/sysdeck-*/
         │                                            │
   /api/bridge dispatcher                    cockpit.spawn { superuser: 'try' }
@@ -82,12 +82,11 @@ sysdeck/
 ├── web/                       # the standalone console (the default front end)
 │   ├── src/lib/sysdeck/       # 31 bridge modules + registry + shell + session
 │   ├── src/app/               # App Router: login gate + /api/{bridge,auth,fester,release}
-│   ├── mini-services/fester/  # vendored DAG build orchestrator (own version, :3010)
+│   ├── mini-services/fester/  # Fester build orchestrator: real builds, local + ssh (node, :3010)
 │   └── scripts/               # pam-auth.py · manage-users.mjs · make-master-tarball.sh
 ├── plugins/                   # 27 Cockpit plugins (the optional front end)
 ├── shared/                    # bridge.js + sysdeck.css + sysdeck-web.css (cockpit side)
 ├── bridge/                    # 28 Python bridge helpers → /usr/lib/sysdeck/bridge/
-├── klanker-gate/              # vendored LLM gateway (TykoDev, Apache-2.0 — not SysDeck code)
 ├── firewall/                  # 7 nftables templates + cilium policy
 ├── prometheus/                # prometheus + grafana provisioning configs
 ├── packaging/                 # PKGBUILD · RPM spec · debian/ · setup.py · polkit · metainfo
@@ -120,7 +119,7 @@ Every spawn uses the array form with an allowlisted command set — no `eval`, n
 
 ## Module catalog
 
-27 domain modules run in **both** front ends. The web console adds four panels of its own (Overview landing, the Run without Cockpit runbook, Hardware Alerts, and the Cockpit Modules hub) for 31 total.
+28 domain modules run in **both** front ends. The web console adds four panels of its own (Overview landing, the Run without Cockpit runbook, Hardware Alerts, and the Cockpit Modules hub) for 32 total.
 
 ### System
 
@@ -141,6 +140,7 @@ Every spawn uses the array form with an allowlisted command set — no `eval`, n
 
 | Panel | What it reads / does |
 |-------|----------------------|
+| Security | The OscillateOS security engine (`/usr/sbin/oscillateos-security`): kernel security modules and lockdown, sysctl hardening, OpenPaX / RSBAC security kernels, Cowrie / Falco / sshguard / scan meter / OpenSnitch / sshd / SysDeck services, blocked addresses and manual blocks, network exposure, file integrity, device trust and USB/Thunderbolt blocking, configs (checked before saving) and logs. The same controls as the desktop Security window; both write one audit log. Shows an install hint on hosts without the engine |
 | Firewall | Live nft/iptables ruleset reads; seven deployable templates (public-webserver, vps-webserver, ai-llm, remote-admin, no-services, cilium, sysdeck-fw) with privilege-gated applies |
 | Integrity | Tripwire-style baseline / drift detection + lynis hardening index |
 | Network Security | Kernel-source connection states, listening surfaces, real ban enforcement (nftables blacklist set or iptables DROP) merged with the live fail2ban list, port sweeps |
@@ -180,7 +180,6 @@ Every spawn uses the array form with an allowlisted command set — no `eval`, n
 |-------|----------------------|
 | Monitoring | Prometheus + Grafana probes, with a native ring-buffer metrics fallback when absent |
 | 3rd-Party Modules | In-suite installer for third-party Cockpit modules (45Drives Navigator/File-Sharing/ZFS-Manager, cockpit-pacman, cockpit-identities, …) with inline license disclosure |
-| AI Gateway | klanker-gate ("Frosty Deno", by TykoDev — not SysDeck code) client: providers, virtual keys, request logs, spend; live local-backend probes (ollama, llama.cpp, KoboldCpp, LM Studio, SGLang, vLLM) |
 | Cockpit Modules *(console)* | Every cockpit module detected on the host — manifest identity, shipped files, live backend presence probes, jump to the native panel covering the domain |
 
 Each domain module fails closed when its backend tool is absent — the panel shows an install hint instead of crashing.
@@ -214,20 +213,20 @@ Live rows where the backend exists, honest empties where it does not — both fr
 ### Standalone console (default — no Cockpit required)
 
 ```bash
-tar xjf sysdeck-0.4.5-master.tar.bz2
-cd sysdeck-0.4.4-master
+tar xjf sysdeck-0.4.8-master.tar.bz2
+cd sysdeck-0.4.8-master
 make web-dev        # bun install + db:push + fester (:3010) + next dev (:3000)
 ```
 
-Open `http://localhost:3000` and sign in with a Unix account. Prerequisites: Bun ≥ 1.1 (Node-only hosts work too), ~200 MB disk, ~512 MB RAM. Not required: Cockpit, systemd, Docker, root. The production path — standalone build, the two systemd units, the `.env` reference, reverse proxy with the `?XTransformPort=` websocket gateway, troubleshooting — is [`web/README.md`](./web/README.md), shipped in-console as the "Run without Cockpit" panel.
+Open `http://localhost:3000` and sign in with a Unix account. Prerequisites: Bun ≥ 1.1 (Node-only hosts work too), ~200 MB disk, ~512 MB RAM. Not required: Cockpit, systemd, Docker, root. The production path — standalone build, the two systemd units, the `.env` reference, reverse proxy with the `/fester/ws` WebSocket gateway, troubleshooting — is [`web/README.md`](./web/README.md), shipped in-console as the "Run without Cockpit" panel.
 
 ### Cockpit plugin suite (optional)
 
 ```bash
-cd sysdeck-0.4.4-master
+cd sysdeck-0.4.8-master
 sudo make install
 sudo systemctl restart cockpit.socket
-# open https://<host>:9090 → 27 "SysDeck <Name>" entries appear in the sidebar
+# open https://<host>:9090 → 28 "SysDeck <Name>" entries appear in the sidebar
 ```
 
 Prerequisites: `cockpit-bridge` ≥ 239, `python3` ≥ 3.9, `polkit`. The five-minute version of both paths is [QUICKSTART.md](./QUICKSTART.md); the full install matrix (Make, RPM, pip, staged overlay) is [docs/INSTALL.md](./docs/INSTALL.md).
@@ -238,18 +237,22 @@ Key environment variables (web console — full reference in `web/README.md` §5
 
 | Variable | Default | Meaning |
 |----------|---------|---------|
+| `SYSDECK_ALLOW_NETS` | all private ranges | Peers SysDeck accepts, as CIDRs (comma/space separated). Default: loopback, 10/8, 172.16/12, 192.168/16, 169.254/16, ::1, fe80::/10, fc00::/7. Narrow it (e.g. `192.168.1.0/24`); a public range is refused at startup |
+| `SYSDECK_HOST` | `127.0.0.1` | Listen address for `npm run start` (e.g. `0.0.0.0` to serve the LAN) |
+| `SYSDECK_SECURITY_ENGINE` | `/usr/sbin/oscillateos-security` | The security engine the Security panel drives |
+| `FESTER_CONFIG` | `/etc/sysdeck/fester.json` | Fester projects and targets (the only source of build commands); see `web/mini-services/fester/README.md` |
+| `FESTER_NODES` | `/etc/sysdeck/fester-nodes.json` | Fester build nodes reached over ssh: JSON array of `{name, host, user, max_jobs, …}`; hosts must be LAN IP addresses |
 | `SYSDECK_AUTH_MODE` | `pam` | `pam` (host PAM only) · `pam+local` (PAM first, scrypt fallback) · `local` (console accounts) |
 | `SYSDECK_PAM_SERVICE` | `sysdeck` | PAM service name; falls back to the `login` stack when `/etc/pam.d/sysdeck` is absent |
 | `SYSDECK_MUTATIONS` | `admin` | Mutating bridge commands require an admin session; `any` restores the single-operator posture |
 | `SYSDECK_SESSION_SECURE` | off | Add the `Secure` cookie flag when fronted by TLS |
 | `SYSDECK_TRUST_PROXY` | off | `X-Forwarded-For` defines rate-limit identity only behind an opted-in proxy |
 | `SYSDECK_COCKPIT_SCAN` | — | Extra scan roots (colon-separated) for cockpit-module detection |
-| `KLANKER_URL` / `KLANKER_ADMIN_TOKEN` | `http://127.0.0.1:8080` | Point the AI Gateway panel at a running klanker-gate |
-| `DATABASE_URL` | `file:../db/custom.db` | SQLite store for sessions, audit log, module state |
+| `DATABASE_URL` | `file:../db/sysdeck.db` | SQLite store for sessions, audit log, module state |
 
 ## Security model
 
-The console is a LAN-side tool — loopback binding stays the outer boundary; front it with TLS and set `SYSDECK_SESSION_SECURE=1` for anything beyond. Privileged writes ride stdin and verify themselves (polkit rules byte-for-byte after write; `nft -f -` / `iptables-restore` piped rulesets; `mktemp` staging everywhere `/tmp` was predictable). Dry-runs preview exactly what apply executes; unbans and template applies report the firewall's real exit code. The design lessons — drawn from Webmin, Cockpit, and admin-panel CVE history — are recorded in [docs/SECURITY-HARDENING.md](./docs/SECURITY-HARDENING.md), mapped finding-to-fix.
+The console is a LAN-only tool. `web/lan-guard.cjs` is preloaded into the server (`node --require ./lan-guard.cjs server.js`) and drops every TCP connection whose peer is outside `SYSDECK_ALLOW_NETS` before any HTTP is read, so no page, API or websocket answers the internet even when bound to `0.0.0.0`; the server refuses to start without it. Behind a reverse proxy the proxy must filter instead (the shipped `web/Caddyfile` does). Fleet and Fester nodes must be LAN addresses, so the console is never pointed outward either. Reads that expose root-only logs, configs or addresses (Security panel) need an admin session like changes do. Front it with TLS and set `SYSDECK_SESSION_SECURE=1` for anything beyond. Privileged writes ride stdin and verify themselves (polkit rules byte-for-byte after write; `nft -f -` / `iptables-restore` piped rulesets; `mktemp` staging everywhere `/tmp` was predictable). Dry-runs preview exactly what apply executes; unbans and template applies report the firewall's real exit code. The design lessons — drawn from Webmin, Cockpit, and admin-panel CVE history — are recorded in [docs/SECURITY-HARDENING.md](./docs/SECURITY-HARDENING.md), mapped finding-to-fix.
 
 ## Development
 
@@ -257,7 +260,7 @@ The console is a LAN-side tool — loopback binding stays the outer boundary; fr
 make check         # 7 build-time guards + 267 parser unit tests
 make dist          # cockpit tarball (runs check first)
 make distcheck     # extract the tarball into a clean dir, run check inside
-make master        # master tarball: cockpit + web + fester + klanker-gate
+make master        # master tarball: cockpit + web + fester
 make web-dev       # run the web console locally
 ```
 
@@ -297,11 +300,10 @@ Code comments state decisions, not history. Use them to record *why* a non-obvio
 | [BLOG.md](./BLOG.md) | The engineering essay — auth model, one catalog two front ends, zero-demo contract |
 | [docs/SECURITY-HARDENING.md](./docs/SECURITY-HARDENING.md) | CVE-to-fix mapping from Webmin/Cockpit/admin-panel history |
 | [QA.md](./QA.md) | Per-release QA records |
-| [worklog.md](./worklog.md) | Per-task development log |
-| [THIRD_PARTY.md](./THIRD_PARTY.md) | Third-party attributions (incl. the vendored klanker-gate) |
+| [THIRD_PARTY.md](./THIRD_PARTY.md) | Third-party attributions |
 
 ## License
 
-MIT — see [LICENSE](./LICENSE). Third-party attributions: [THIRD_PARTY.md](./THIRD_PARTY.md). The vendored klanker-gate gateway is by TykoDev (Apache-2.0) — not SysDeck code; see `klanker-gate/ATTRIBUTION.md`.
+MIT — see [LICENSE](./LICENSE). Third-party attributions: [THIRD_PARTY.md](./THIRD_PARTY.md).
 
-Author: Jeremy Anderson (<info@dcos.net>, <https://dcos.net>). Release history: [QA.md](./QA.md) and [worklog.md](./worklog.md) hold the per-version records.
+Author: Jeremy Anderson (<info@dcos.net>, <https://dcos.net>). Release history: [CHANGELOG.md](./CHANGELOG.md) and [QA.md](./QA.md) hold the per-version records.

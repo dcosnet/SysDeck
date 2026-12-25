@@ -1,10 +1,22 @@
 :81 {
-	# The Fester event stream needs a WS hop; the upstream set is an
+	# LAN only. Behind this proxy every request reaches SysDeck from
+	# 127.0.0.1, so SysDeck's own lan-guard cannot see the real client:
+	# the proxy must refuse non-LAN peers itself (loopback, RFC 1918,
+	# IPv6 ULA; link-local added to match lan-guard.cjs).
+	@outside_lan not remote_ip private_ranges 169.254.0.0/16 fe80::/10
+	respond @outside_lan "SysDeck answers LAN addresses only" 403 {
+		close
+	}
+
+	# The Fester event stream: WebSocket upgrades on /fester/ws only
+	# (Fester's REST API is reached through /api/fester); the upstream is an
 	# explicit allowlist — a query parameter must never open arbitrary
 	# loopback ports (databases, admin interfaces) to whoever can reach
 	# this listener.
 	@fester_port_query {
-		query XTransformPort=3010
+		path /fester/ws
+		header Connection *Upgrade*
+		header Upgrade websocket
 	}
 
 	handle @fester_port_query {

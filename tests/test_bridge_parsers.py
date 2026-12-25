@@ -848,7 +848,8 @@ class TestKataBridgeProduction(unittest.TestCase):
 
 
 def _build_qcrows(dest, *, kernel_fmt="vmlinuz", tamper_rootfs=False,
-                  omit_metadata=False, kata_opts=True):
+                  omit_metadata=False, kata_opts=True, boot_params=None,
+                  kernel_pad_mb=0, fmt_version="0.2.0"):
     """Write a synthetic spec-v0.2 .qcrows archive at *dest*.
 
     Mirrors qcrows-pack's layout: ./-prefixed members, metadata.toml,
@@ -863,6 +864,10 @@ def _build_qcrows(dest, *, kernel_fmt="vmlinuz", tamper_rootfs=False,
     kernel = bytearray(b"\x00" * 0x400)
     kernel[0x202:0x206] = b"HdrS"
     kernel[0x206:0x208] = (1).to_bytes(2, "little")  # boot sector setup
+    if kernel_pad_mb:
+        kernel += b"\x00" * (kernel_pad_mb * 1024 * 1024)
+    if boot_params is None:
+        boot_params = "console=ttyS0\n"
     config_lines = ["# synthetic config"]
     if kata_opts:
         config_lines += [
@@ -873,7 +878,7 @@ def _build_qcrows(dest, *, kernel_fmt="vmlinuz", tamper_rootfs=False,
     config = ("\n".join(config_lines) + "\n").encode()
 
     metadata = f"""[ qcrows ]
-format_version = "0.2.0"
+format_version = "{fmt_version}"
 
 [ image ]
 name = "synthetic-test"
@@ -935,7 +940,7 @@ import = true
         ("rootfs.tar.gz", rootfs),
         ("kernel/" + kernel_fmt, bytes(kernel)),
         ("kernel/config", config),
-        ("boot-params.conf", b"console=ttyS0\n"),
+        ("boot-params.conf", boot_params.encode()),
         ("menu.toml", menu),
     ]
     if not omit_metadata:
@@ -1046,6 +1051,48 @@ class TestQcrowsFormatBridge(unittest.TestCase):
         self.assertTrue(v["ok"], v)
         self.assertTrue(any("Kata options" in w for w in v["warnings"]))
 
+    def test_verify_warns_on_dangerous_boot_params_but_passes(self):
+        # Master qcrows-verify warns (never fails) on security-relevant
+        # boot parameters: module.sig_enforce=0|nokaslr|nopti|nosmap|nosmep.
+        _build_qcrows(self.qcdir / "risky.qcrows", boot_params="nokaslr nopti\n")
+        v = self.kata.cmd_qcrows_verify(["risky.qcrows"])
+        self.assertTrue(v["ok"], v)
+        self.assertTrue(
+            any("dangerous kernel parameters" in w for w in v["warnings"]),
+            v["warnings"],
+        )
+
+    def test_verify_warns_on_oversized_kernel_but_passes(self):
+        # Master qcrows-verify warns when the kernel binary exceeds
+        # 100 MiB (still exits 0).
+        _build_qcrows(self.qcdir / "bigkernel.qcrows", kernel_pad_mb=101)
+        v = self.kata.cmd_qcrows_verify(["bigkernel.qcrows"])
+        self.assertTrue(v["ok"], v)
+        self.assertTrue(
+            any("kernel exceeds 100MiB" in w for w in v["warnings"]),
+            v["warnings"],
+        )
+
+    def test_verify_rejects_format_version_newer_than_known(self):
+        # Master-parity version gate: 0.3.x is newer than this
+        # verifier knows (0.2.x) — hard failure, mirroring qcrows-verify.
+        _build_qcrows(self.qcdir / "future.qcrows", fmt_version="0.3.0")
+        v = self.kata.cmd_qcrows_verify(["future.qcrows"])
+        self.assertFalse(v["ok"], v)
+        failed = [c["name"] for c in v["checks"] if not c["passed"]]
+        self.assertIn("metadata format_version", failed)
+
+    def test_verify_warns_on_legacy_format_version_but_passes(self):
+        # 0.1.x images verify with a legacy advisory (kernel rules are
+        # still enforced as hard checks).
+        _build_qcrows(self.qcdir / "legacy.qcrows", fmt_version="0.1.0")
+        v = self.kata.cmd_qcrows_verify(["legacy.qcrows"])
+        self.assertTrue(v["ok"], v)
+        self.assertTrue(
+            any("legacy format_version" in w for w in v["warnings"]),
+            v["warnings"],
+        )
+
     def test_inspect_returns_member_listing(self):
         _build_qcrows(self.qcdir / "img.qcrows")
         r = self.kata.cmd_qcrows_inspect(["img.qcrows"])
@@ -1101,6 +1148,83 @@ hypervisors = [ "qemu", "firecracker" ]
         self.assertFalse(ok)
 
 
+class TestQcrowsActivationBridge(unittest.TestCase):
+    """Production activation model: /usr/share/qcrows is the "enabled"
+    view (nginx sites-enabled semantics). Producers promote dev images
+    as activation symlinks from a sanctioned pool (/mnt/AI/exports/
+    qcrows for ai-lsc) — the symlink IS the enablement; the dev image
+    is never moved or copied."""
+
+    def setUp(self):
+        import kata
+        self.kata = kata
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        root = Path(self._tmp.name)
+        self.dev = root / "dev-qcrows"
+        self.prod = root / "prod-qcrows"
+        self.dev.mkdir()
+        self.prod.mkdir()
+        self._orig_dir = kata.QCROWS_DIR
+        self._orig_sources = kata.QCROWS_SOURCE_DIRS
+        kata.QCROWS_DIR = self.prod
+        kata.QCROWS_SOURCE_DIRS = (self.dev,)
+        self.addCleanup(setattr, kata, "QCROWS_DIR", self._orig_dir)
+        self.addCleanup(
+            setattr, kata, "QCROWS_SOURCE_DIRS", self._orig_sources,
+        )
+
+    def test_list_follows_activation_symlink_with_source(self):
+        _build_qcrows(self.dev / "promoted.qcrows")
+        os.symlink(self.dev / "promoted.qcrows", self.prod / "promoted.qcrows")
+        entries = self.kata.cmd_qcrows_list([])
+        self.assertEqual(len(entries), 1)
+        entry = entries[0]
+        self.assertTrue(entry["linked"])
+        self.assertEqual(entry["source"], str(self.dev / "promoted.qcrows"))
+        self.assertTrue(entry["qcrows"])
+        self.assertEqual(entry["image"]["name"], "synthetic-test")
+
+    def test_inspect_and_verify_resolve_through_symlink(self):
+        _build_qcrows(self.dev / "promoted.qcrows")
+        os.symlink(self.dev / "promoted.qcrows", self.prod / "promoted.qcrows")
+        inspected = self.kata.cmd_qcrows_inspect(["promoted.qcrows"])
+        self.assertTrue(inspected["qcrows"], inspected)
+        verified = self.kata.cmd_qcrows_verify(["promoted.qcrows"])
+        self.assertTrue(verified["ok"], verified)
+
+    def test_symlink_escaping_sanctioned_pools_is_rejected(self):
+        # A production symlink whose realpath is outside QCROWS_DIR and
+        # every QCROWS_SOURCE_DIRS must fail containment (the
+        # CVE-2022-30708 lesson applied to the activation model).
+        smuggled = Path(self._tmp.name) / "smuggled.qcrows"
+        _build_qcrows(smuggled)
+        os.symlink(smuggled, self.prod / "smuggled.qcrows")
+        self.assertIn(
+            "error", self.kata.cmd_qcrows_verify(["smuggled.qcrows"]),
+        )
+        self.assertIn(
+            "error", self.kata.cmd_qcrows_inspect(["smuggled.qcrows"]),
+        )
+
+    def test_broken_activation_symlink_is_surfaced(self):
+        # Dev image deleted after promotion: the lingering symlink is
+        # reported (with an error note), not silently dropped.
+        os.symlink(self.dev / "gone.qcrows", self.prod / "gone.qcrows")
+        entries = self.kata.cmd_qcrows_list([])
+        self.assertEqual(len(entries), 1)
+        self.assertTrue(entries[0]["linked"])
+        self.assertFalse(entries[0]["qcrows"])
+        self.assertIn("broken", entries[0]["error"])
+
+    def test_plain_production_file_remains_unlinked_entry(self):
+        _build_qcrows(self.prod / "direct.qcrows")
+        entry = self.kata.cmd_qcrows_list([])[0]
+        self.assertFalse(entry["linked"])
+        self.assertNotIn("source", entry)
+        self.assertTrue(entry["qcrows"])
+
+
 # ── v0.0.39 Monitoring module tests (Prometheus + Grafana) ──────────
 
 
@@ -1112,7 +1236,12 @@ class TestPrometheusBridge(unittest.TestCase):
         self.prom = prometheus
 
     def test_cmd_summary_returns_real_state(self):
-        result = self.prom.summary()
+        # Simulate a host without prometheus: the test checks the code's
+        # honest empty state, not whether this machine has prometheus.
+        from unittest import mock
+        with mock.patch.object(self.prom, "_systemd_status", return_value={"active": "inactive"}), \
+                mock.patch.object(self.prom, "_is_installed", return_value=False):
+            result = self.prom.summary()
         self.assertIn("installed", result)
         self.assertIn("status", result)
         # In the sandbox (prometheus not installed), must be the real
@@ -1891,7 +2020,7 @@ class TestFirewallV047PortTopology(unittest.TestCase):
         p = self.templates_dir / "vps-webserver.sh"
         meta = TestFirewallV044PublicServerTemplates.fw_list_templates_metadata(p)
         self.assertEqual(meta["name"], "vps-webserver")
-        for svc in ("ssh", "caddy", "varnish", "forgejo"):
+        for svc in ("ssh", "caddy", "varnish", "git-server"):
             self.assertIn(svc, meta["services"])
 
     def test_public_webserver_bash_syntax(self):

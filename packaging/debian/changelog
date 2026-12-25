@@ -1,3 +1,28 @@
+sysdeck (0.4.8-1) unstable; urgency=medium
+
+  * Fester WebSocket on the fixed path /fester/ws (gateway, Caddyfile,
+    nginx example, panel).
+  * Database renamed custom.db -> sysdeck.db.
+  * vps-webserver firewall template: generic git-server detection.
+  * AI Gateway module and the vendored klanker-gate removed (web panel and
+    bridge, sysdeck-klanker plugin, bridge/klanker.py, Klanker* models).
+  * Unused web dependencies and worklog.md removed; vault texts match the
+    real cryptsetup operations.
+
+ -- Jeremy Anderson <info@dcos.net>  Sat, 19 Dec 2026 12:00:00 -0500
+
+sysdeck (0.4.7-1) unstable; urgency=medium
+
+  * LAN-only: lan-guard.cjs drops connections from outside private ranges
+    before HTTP; SYSDECK_ALLOW_NETS narrows it, public ranges are refused,
+    and the server refuses to start without the guard.
+  * Security panel + sysdeck-security plugin over oscillateos-security
+    (same controls and audit log as the OscillateOS Security window).
+  * Fleet/Fester nodes must be LAN addresses; Fester shows no invented
+    node metrics and seeds no history unless FESTER_SEED=1.
+
+ -- Jeremy Anderson <info@dcos.net>  Fri, 18 Dec 2026 23:00:00 -0500
+
 sysdeck (0.4.6-1) unstable; urgency=medium
 
   * QCrows format-aware Kata bridge: qcrows-list parses metadata.toml +
@@ -1654,7 +1679,7 @@ sysdeck (0.0.37-1) unstable; urgency=medium
         path drops SQL mode restrictions, allowing SQL as root.
       - CVE-2025-66429 (cPanel Team Manager path traversal):
         user-controlled path concatenated into filesystem path
-        without canonicalization; writes to /etc/sudoers,
+        without normalization; writes to /etc/sudoers,
         /root/.ssh/authorized_keys, /etc/cron.d/.
       - CVE-2025-66431 (Plesk domain-creation RCE-as-root):
         domain-creation mechanism executes code as root with
@@ -1698,7 +1723,7 @@ sysdeck (0.0.37-1) unstable; urgency=medium
       - _sanitize_for_file      strips \r\n\0 from any value
                                 written to a line-oriented file.
                                 CVE-2026-41940 (cPanel).
-      - _decode_then_validate   URL-decode + canonicalize +
+      - _decode_then_validate   URL-decode + normalize +
                                 validate (never validate-then-
                                 decode). CVE-2026-29205 (cPanel).
       - safe_tar_create         tar argument-injection defense
@@ -2251,7 +2276,7 @@ sysdeck (0.0.31-1) unstable; urgency=medium
     clear-bans (flush all ban sets), check (nft -c list ruleset).
   * New firewall/templates/ source directory: ships two operator-
     ready templates — vps-webserver.sh (service-aware firewall
-    that auto-detects SSH, Caddy, Varnish, Forgejo and adjusts
+    that auto-detects SSH, Caddy, Varnish, a git server and adjusts
     rules accordingly; aggressive SSH rate limiting when pubkey-
     only auth is detected) and no-services.sh (locked-down host
     with no public services except SSH; synproxy, scan detection,
@@ -2354,7 +2379,7 @@ sysdeck (0.0.30-1) unstable; urgency=medium
     Debian, so the Builder panel was permanently 'inactive' on every
     distro this suite actually ships to.
   * Rewritten bridge/builder.py now detects and surfaces the
-    canonical image-builder backends for the target distros:
+    standard image-builder backends for the target distros:
       Arch Linux  -> mkosi (primary, systemd image builder) + archiso
       Debian      -> vmdb2 (primary, Debian image builder) + live-build
     Detection uses shutil.which() and works on any distro — a Debian

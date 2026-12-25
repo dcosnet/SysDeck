@@ -1,68 +1,72 @@
 /**
- * Fester target catalog — the project/target matrix from config.yaml
- * plus the build-system step generators from backend/graph/target_dag.py.
+ * Fester target catalog — the projects and targets of the build
+ * configuration (config.ts), and the step DAG of one target:
+ *
+ *   fetch (repo projects: clone or update the checkout, record the revision)
+ *     → the target's steps (in order, or by their own "deps")
  */
 
-export interface BuildTarget {
-  project: string
-  name: string // e.g. "debian"
-  system: string // make | gentoo | buildroot | openwrt | sourcemage | lunar | alfs
-  arch: string
-  command: string
-}
+import { festerConfig, type ProjectConfig, type TargetConfig } from './config'
 
 export interface Project {
   name: string
   repo: string
-  targets: { name: string; command: string; system: string; arch: string }[]
+  ref?: string
+  dir?: string
+  cache: boolean
+  targets: { name: string; command: string; system: string; arch: string; steps: string[]; nodes?: string[] }[]
 }
 
-export const PROJECTS: Project[] = [
-  {
-    name: 'linux-tool',
-    repo: 'https://forgejo.local/linux-tool.git',
-    targets: [
-      { name: 'debian', command: 'make clean && make debian', system: 'make', arch: 'x86_64' },
-      { name: 'arch', command: 'make clean && make arch', system: 'make', arch: 'x86_64' },
-      { name: 'fedora', command: 'make clean && make fedora', system: 'make', arch: 'x86_64' },
-    ],
-  },
-  {
-    name: 'smgl-core',
-    repo: 'https://forgejo.local/smgl-core.git',
-    targets: [
-      { name: 'x86_64', command: 'cast smgl-core', system: 'sourcemage', arch: 'x86_64' },
-      { name: 'armv7', command: 'cast smgl-core', system: 'sourcemage', arch: 'arm' },
-    ],
-  },
-  {
-    name: 'gentoo-stage3',
-    repo: 'https://forgejo.local/gentoo-stage3.git',
-    targets: [{ name: 'mipsel', command: 'emerge -e world', system: 'gentoo', arch: 'mipsel' }],
-  },
-  {
-    name: 'openwrt-image',
-    repo: 'https://forgejo.local/openwrt-image.git',
-    targets: [{ name: 'arm64', command: 'make world', system: 'openwrt', arch: 'arm64' }],
-  },
-  {
-    name: 'buildroot-rootfs',
-    repo: 'https://forgejo.local/buildroot-rootfs.git',
-    targets: [{ name: 'arm64', command: 'make', system: 'buildroot', arch: 'arm64' }],
-  },
-]
+export interface PlannedStep {
+  name: string
+  /** step name inside its target ("fetch", "compile", …) */
+  step: string
+  command: string
+  deps: string[]
+  target: string
+  fetch: boolean
+}
 
-/** Per-target DAG step list — port of target_dag.py generate_steps() with
- *  the real pipeline shape: fetch → configure → compile → package. */
-export function stepsFor(project: string, targetName: string): { name: string; command: string; deps: string[] }[] {
-  const prefix = `${project}:${targetName}`
-  return [
-    { name: `${prefix}:fetch`, command: `git clone --depth 1`, deps: [] },
-    { name: `${prefix}:toolchain`, command: `btc --verify golden-image`, deps: [`${prefix}:fetch`] },
-    { name: `${prefix}:configure`, command: `./configure --prefix=/usr`, deps: [`${prefix}:toolchain`] },
-    { name: `${prefix}:compile`, command: `make -j$(nproc)`, deps: [`${prefix}:configure`] },
-    { name: `${prefix}:test`, command: `make check`, deps: [`${prefix}:compile`] },
-    { name: `${prefix}:package`, command: `make package`, deps: [`${prefix}:compile`, `${prefix}:test`] },
-    { name: `${prefix}:stamp`, command: `btc --stamp outputs`, deps: [`${prefix}:package`] },
-  ]
+export function projects(): Project[] {
+  return festerConfig().projects.map((p) => ({
+    name: p.name,
+    repo: p.repo ?? p.dir ?? '',
+    ref: p.ref,
+    dir: p.dir,
+    cache: p.cache,
+    targets: p.targets.map((t) => ({
+      name: t.name,
+      command: t.steps.map((s) => s.command).join(' && '),
+      system: t.system,
+      arch: t.arch,
+      steps: [...(p.repo ? ['fetch'] : []), ...t.steps.map((s) => s.name)],
+      nodes: t.nodes,
+    })),
+  }))
+}
+
+export function findProject(name: string): ProjectConfig | undefined {
+  return festerConfig().projects.find((p) => p.name === name)
+}
+
+export function findTarget(project: ProjectConfig, name: string): TargetConfig | undefined {
+  return project.targets.find((t) => t.name === name)
+}
+
+export function stepsFor(project: ProjectConfig, target: TargetConfig): PlannedStep[] {
+  const prefix = `${project.name}:${target.name}`
+  const out: PlannedStep[] = []
+  const fetch = !!project.repo
+  if (fetch) out.push({ name: `${prefix}:fetch`, step: 'fetch', command: `git fetch ${project.repo}${project.ref ? ` ${project.ref}` : ''}`, deps: [], target: target.name, fetch: true })
+  let prev: string | null = fetch ? `${prefix}:fetch` : null
+  for (const s of target.steps) {
+    const deps = s.deps !== undefined
+      ? s.deps.filter((d) => d !== 'fetch' || fetch).map((d) => `${prefix}:${d}`)
+      : prev ? [prev] : []
+    // every step waits for the checkout, even when its own deps omit it
+    if (fetch && !deps.includes(`${prefix}:fetch`) && deps.length === 0) deps.push(`${prefix}:fetch`)
+    out.push({ name: `${prefix}:${s.name}`, step: s.name, command: s.command, deps, target: target.name, fetch: false })
+    prev = `${prefix}:${s.name}`
+  }
+  return out
 }

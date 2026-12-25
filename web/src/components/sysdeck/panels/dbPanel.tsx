@@ -2,7 +2,7 @@
 
 // DB panel — database instance fleet. LIVE: every row is a real
 // instance probed on this host — the sqlite row is the sysdeck state
-// store (db/custom.db, size + row counts live), and mariadb/postgres/
+// store (db/sysdeck.db, size + row counts live), and mariadb/postgres/
 // redis appear when their daemons actually run (systemd + readiness
 // probes). start/stop run real systemctl actions; stopping sqlite is
 // refused by the bridge ('cannot stop the sysdeck state store') — the
@@ -261,7 +261,7 @@ export default function DbPanel() {
           >
             <div className="grid gap-x-8 sm:grid-cols-2">
               <div>
-                <KV k="file" v={sqlite.path ?? 'db/custom.db'} />
+                <KV k="file" v={sqlite.path ?? 'db/sysdeck.db'} />
                 <KV k="size on disk" v={fmtSize(sqlite.sizeMb)} />
                 <KV k="version" v={sqlite.version} />
               </div>

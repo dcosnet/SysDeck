@@ -10,18 +10,9 @@
  * or "shipped". The sysdeck-fw backend, the 7 firewall templates, and the
  * v0.0.44 service/port editor are unchanged. All 141 unit tests pass.
  *
- * v0.0.47 — SERVICE/PORT EDITOR MOVED TO ITS OWN SIDEBAR ENTRY.
- * Per user directive: "we should move the service/ports editor to its
- * own module entry for ease of access." The editor card that lived at
- * the bottom of this panel since v0.0.44 has been lifted out into a
- * first-class plugin — sysdeck-services at order 45. The bridge surface
- * (bridge.firewall.services / service-info / set-service-port /
- * restart-service) is unchanged; a new bridge.services proxy was added
- * to bridge.js so the new panel has a clean API. The services() Promise
- * in the parallel load below was removed because this panel no longer
- * needs the inventory — it lives in the new Services panel. The
- * renderServicePortEditor() function and the .btn-svc-save / .btn-svc-
- * restart wireEvents handlers were removed from this file.
+ * The service/port editor is its own plugin (sysdeck-services, order
+ * 45) over bridge.services; this panel links to it and does not load
+ * the service inventory.
  *
  * v0.0.44 PUBLIC-SERVER VARIANTS + SERVICE/PORT EDITOR.
  *
@@ -97,8 +88,7 @@
 export async function mount(panel, { bridge, EventBus }) {
     panel.innerHTML = renderSkeleton();
 
-    // v0.0.47: services inventory no longer loaded here — the editor
-    // moved to its own sidebar entry (sysdeck-services at order 45).
+    // The service inventory belongs to the Services panel (order 45).
     const [backendsResp, templates, status, rules, chains, hardening] = await Promise.all([
         safe(bridge.firewall.backends(), { active: 'custom', backends: [], excluded: [] }),
         safe(bridge.firewall.templates(), []),
@@ -310,11 +300,8 @@ helm install cilium cilium/cilium -n kube-system</pre>
 }
 
 function renderServicesLinkCard() {
-    // v0.0.47: the Service / Port Editor moved to its own sidebar entry
-    // (sysdeck-services at order 45). This card is a signpost — it tells
-    // the operator where to find the editor and what it does. Keeping
-    // a stub here preserves the workflow for operators who used to
-    // scroll to the bottom of the Firewall panel for port edits.
+    // Signpost to the Service / Port Editor (sysdeck-services, order 45):
+    // where it is and what it does.
     return `
         <div class="suite-card">
             <div class="suite-card-header">

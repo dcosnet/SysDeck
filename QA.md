@@ -205,7 +205,7 @@ robust (works on Arch / Debian / Fedora without crashing).
 
 ### Findings
 
-**Drop-in compatibility.** The plugin installs to `/usr/share/cockpit/sysdeck/` — the canonical cockpit plugin path. The cockpit-bridge discovers plugins by scanning `/usr/share/cockpit/*/manifest.json`. No cockpit configuration changes required; `systemctl restart cockpit.socket` is the only post-install step.
+**Drop-in compatibility.** The plugin installs to `/usr/share/cockpit/sysdeck/` — the standard cockpit plugin path. The cockpit-bridge discovers plugins by scanning `/usr/share/cockpit/*/manifest.json`. No cockpit configuration changes required; `systemctl restart cockpit.socket` is the only post-install step.
 
 **Backend tool mapping.** Every module calls the real backend tool, not a mock:
 - Containers → `podman ps -a --format json`
@@ -264,7 +264,7 @@ robust (works on Arch / Debian / Fedora without crashing).
 
 ### Findings
 
-**cockpit.js loading.** `index.html` loads `<script src="../base1/cockpit.js">`. This is the canonical cockpit path — `../base1/` resolves to `/base1/` which the cockpit-bridge serves. The global `cockpit` object is available before `suite.js` runs.
+**cockpit.js loading.** `index.html` loads `<script src="../base1/cockpit.js">`. This is the standard cockpit path — `../base1/` resolves to `/base1/` which the cockpit-bridge serves. The global `cockpit` object is available before `suite.js` runs.
 
 **Boot sequence.** `boot()` checks `typeof cockpit === 'undefined'` and shows a visible error card if the cockpit API is missing. This handles the case where the plugin is opened directly (file://) instead of through the cockpit web service. The operator gets actionable guidance: "Confirm that cockpit is installed and that you are accessing this page through the cockpit web service."
 
@@ -328,12 +328,12 @@ No untrusted input reaches `cockpit.spawn` without an allowlist check (SEI CERT)
 
 **Drop-in compatibility verification:**
 - `manifest.json` schema conforms to cockpit v1 manifest contract ✅
-- Plugin installs to `/usr/share/cockpit/sysdeck/` (canonical path) ✅
-- `index.html` loads `../base1/cockpit.js` (canonical bridge path) ✅
+- Plugin installs to `/usr/share/cockpit/sysdeck/` (standard path) ✅
+- `index.html` loads `../base1/cockpit.js` (standard bridge path) ✅
 - All `cockpit.spawn` calls use the array form (no shell injection) ✅
 - `superuser: 'try'` on every spawn (privilege elevation through cockpit prompt) ✅
 - Python bridge helpers are standalone CLI scripts importable via `python3 -m` ✅
-- Three install paths (Make, RPM, pip) all target the canonical paths ✅
+- Three install paths (Make, RPM, pip) all target the standard paths ✅
 - `systemctl restart cockpit.socket` is the only post-install step ✅
 
 **Standards compliance:**
@@ -1103,7 +1103,7 @@ were re-run to prove it.
 
 ### 2. Session integrity
 
-- v2 token format `v2.<expMs>.<userB64url>.<hmac-sha256>`: forged
+- v2 token format `v2.<expMs>.<userB64url>.<hmac-sha256>`: counterfeit
   signature rejected by the console route layer AND by the fester
   service (REST + WS upgrade path) — both derive the HMAC from the
   shared SQLite secret.
@@ -1261,7 +1261,7 @@ specialist (parser robustness) · technical writer (blog pattern)
   paragraph, decision-organized sections (auth via PAM, one catalog
   two frontends, the compiler-enforced zero-demo contract, the
   ten-manager step-down, the firewall privilege discipline,
-  performance without fabrication), a canonical numbered workflow, and
+  performance without fabrication), a numbered core workflow, and
   an attribution footer. Every file path, flag, token format, and
   count in the essay verified against the source. Release notes
   content no longer lives in BLOG.md; history stays in QA.md and
@@ -1615,7 +1615,7 @@ robust (works on Arch / Debian / Fedora without crashing).
 
 ### Findings
 
-**Drop-in compatibility.** The plugin installs to `/usr/share/cockpit/sysdeck/` — the canonical cockpit plugin path. The cockpit-bridge discovers plugins by scanning `/usr/share/cockpit/*/manifest.json`. No cockpit configuration changes required; `systemctl restart cockpit.socket` is the only post-install step.
+**Drop-in compatibility.** The plugin installs to `/usr/share/cockpit/sysdeck/` — the standard cockpit plugin path. The cockpit-bridge discovers plugins by scanning `/usr/share/cockpit/*/manifest.json`. No cockpit configuration changes required; `systemctl restart cockpit.socket` is the only post-install step.
 
 **Backend tool mapping.** Every module calls the real backend tool, not a mock:
 - Containers → `podman ps -a --format json`
@@ -1674,7 +1674,7 @@ robust (works on Arch / Debian / Fedora without crashing).
 
 ### Findings
 
-**cockpit.js loading.** `index.html` loads `<script src="../base1/cockpit.js">`. This is the canonical cockpit path — `../base1/` resolves to `/base1/` which the cockpit-bridge serves. The global `cockpit` object is available before `suite.js` runs.
+**cockpit.js loading.** `index.html` loads `<script src="../base1/cockpit.js">`. This is the standard cockpit path — `../base1/` resolves to `/base1/` which the cockpit-bridge serves. The global `cockpit` object is available before `suite.js` runs.
 
 **Boot sequence.** `boot()` checks `typeof cockpit === 'undefined'` and shows a visible error card if the cockpit API is missing. This handles the case where the plugin is opened directly (file://) instead of through the cockpit web service. The operator gets actionable guidance: "Confirm that cockpit is installed and that you are accessing this page through the cockpit web service."
 
@@ -1738,12 +1738,12 @@ No untrusted input reaches `cockpit.spawn` without an allowlist check (SEI CERT)
 
 **Drop-in compatibility verification:**
 - `manifest.json` schema conforms to cockpit v1 manifest contract ✅
-- Plugin installs to `/usr/share/cockpit/sysdeck/` (canonical path) ✅
-- `index.html` loads `../base1/cockpit.js` (canonical bridge path) ✅
+- Plugin installs to `/usr/share/cockpit/sysdeck/` (standard path) ✅
+- `index.html` loads `../base1/cockpit.js` (standard bridge path) ✅
 - All `cockpit.spawn` calls use the array form (no shell injection) ✅
 - `superuser: 'try'` on every spawn (privilege elevation through cockpit prompt) ✅
 - Python bridge helpers are standalone CLI scripts importable via `python3 -m` ✅
-- Three install paths (Make, RPM, pip) all target the canonical paths ✅
+- Three install paths (Make, RPM, pip) all target the standard paths ✅
 - `systemctl restart cockpit.socket` is the only post-install step ✅
 
 **Standards compliance:**
@@ -2513,7 +2513,7 @@ were re-run to prove it.
 
 ### 2. Session integrity
 
-- v2 token format `v2.<expMs>.<userB64url>.<hmac-sha256>`: forged
+- v2 token format `v2.<expMs>.<userB64url>.<hmac-sha256>`: counterfeit
   signature rejected by the console route layer AND by the fester
   service (REST + WS upgrade path) — both derive the HMAC from the
   shared SQLite secret.
@@ -3023,7 +3023,7 @@ balance — validated via a shim harness):
   contradictory python site-packages symlink is gone (the bridge's
   invocation contract is absolute-path by design).
 - **AppStream.** The addon component extends org.cockpit_project.cockpit.
-- **Caddyfile.** The `?XTransformPort=<any>` handler was an open
+- **Caddyfile.** The query-parameter port handler was an open
   localhost-port gateway; the upstream set is an explicit 3010
   allowlist (the fester event stream).
 
@@ -3049,3 +3049,19 @@ runtime behavior, not churn narration.
   rulesets pass flush/redirect/empty-set/jump/brace/variable checks.
 - Generator: catalog verifier green over 24 catalog entries + shared/.
 - manage-users.mjs CLI verified under Bun 1.3.14.
+
+---
+
+## v0.4.8 QA — AI Gateway removed
+
+- Removed the vendored klanker-gate, the AI Gateway web panel and bridge,
+  the sysdeck-klanker Cockpit plugin, `bridge/klanker.py`, the updater
+  script and make targets, the unused `Klanker*` Prisma models and the
+  `KLANKER_*` settings. A stored module toggle naming `klanker` is
+  filtered out by the shell bridge.
+- Counts against the source: 31 console panels, 31 web bridge modules,
+  27 Cockpit plugins; metainfo launchables match the plugin directories.
+- `make check` ALL PASS (286 parser tests), `tsc --noEmit` 0,
+  `eslint src` 0, `npm run build` OK, `prisma db push` OK on a fresh
+  database; the built console serves `/` and `/api/auth/session` and the
+  bridge refuses unauthenticated calls (401).

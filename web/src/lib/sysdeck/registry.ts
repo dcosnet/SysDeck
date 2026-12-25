@@ -18,6 +18,7 @@ export const MODULES: ModuleMeta[] = [
   { id: 'themes', name: 'Themes', group: 'system', order: 32, description: 'Theme engine — live-switch the whole suite between console themes.', status: 'live' },
 
   // ── security ────────────────────────────────────────────
+  { id: 'security', name: 'Security', group: 'security', order: 19, description: 'The OscillateOS security engine — kernel security modules and lockdown, hardening, security kernels (OpenPaX/RSBAC), Cowrie/Falco/sshguard/scan meter/OpenSnitch services, blocked addresses, network exposure, file integrity, devices, configs and logs. Same controls as the desktop Security window.', interactive: true, status: 'live' },
   { id: 'firewall', name: 'Firewall', group: 'security', order: 21, description: 'Rulesets, zones and deployable firewall templates (public-webserver, vps-webserver, ai-llm, remote-admin, no-services, cilium) — live nft/iptables ruleset reads and privilege-gated real applies.', interactive: true, status: 'live' },
   { id: 'netsec', name: 'Network Security', group: 'security', order: 23, description: 'Connection states, listening surfaces, ban list (real nftables/iptables enforcement + fail2ban) and port sweeps.', interactive: true, status: 'live' },
   { id: 'integrity', name: 'Integrity', group: 'security', order: 22, description: 'Tripwire-style file integrity — baseline, drift detection and audit.', interactive: true, status: 'live' },
@@ -45,7 +46,6 @@ export const MODULES: ModuleMeta[] = [
   // ── integrations ────────────────────────────────────────
   { id: 'monitoring', name: 'Monitoring', group: 'integrations', order: 43, description: 'Observability stack — Prometheus metrics and Grafana dashboards, with native metrics when absent.', status: 'hybrid' },
   { id: 'modules', name: '3rd-Party Modules', group: 'integrations', order: 44, description: 'In-suite installer for third-party Cockpit modules with inline license disclosure.', interactive: true, status: 'live' },
-  { id: 'klanker', name: 'AI Gateway', group: 'integrations', order: 47, description: 'klanker-gate ("Frosty Deno") LLM gateway by TykoDev — local stack (ollama, llama.cpp, koboldcpp, LM Studio, SGLang, vLLM) and SaaS providers behind one OpenAI-compatible API, with live local-backend probes.', status: 'hybrid', interactive: true },
   { id: 'cockpit', name: 'Cockpit Modules', group: 'integrations', order: 48, description: 'Every cockpit module detected on this host — distro modules (machines, podman, networking, storage...) and addons alike, scanned from /usr/share/cockpit manifests and loaded into this console with live backend probes.', status: 'hybrid', interactive: true },
 ]
 
@@ -72,4 +72,4 @@ export function modulesByGroup(): { group: string; modules: ModuleMeta[] }[] {
     .filter((g) => g.modules.length > 0)
 }
 
-export const SYSDECK_VERSION = '0.4.5'
+export const SYSDECK_VERSION = '0.4.8'

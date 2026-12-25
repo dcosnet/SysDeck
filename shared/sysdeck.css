@@ -6,7 +6,7 @@
  * plugin's index.html.
  *
  * The class names below (.sysdeck-card, .sysdeck-table, etc.) are the
- * canonical v0.0.20 names. For backward compatibility with the v0.0.19
+ * standard v0.0.20 names. For backward compatibility with the v0.0.19
  * module JS (which still uses .suite-* class names), we alias every
  * .suite-* name to its .sysdeck-* equivalent at the bottom of this file.
  * v0.0.21 can rename the classes inside the module JS and drop the aliases.

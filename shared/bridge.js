@@ -262,6 +262,56 @@ export const bridge = {
         ),
     },
 
+    security: {
+        // OscillateOS security engine via bridge/security.py — the same
+        // engine (and audit log) as the desktop Security window and the
+        // web console's Security panel. Reads try superuser, changes
+        // require it. Each call resolves to the engine envelope
+        // {ok, data, messages | error}.
+        available: () => bridgeCmd("security", ["available"]),
+        status:    () => bridgeCmd("security", ["status"]),
+        lsm:       () => bridgeCmd("security", ["lsm"]),
+        harden:    () => bridgeCmd("security", ["harden"]),
+        services:  () => bridgeCmd("security", ["services"]),
+        blocked:   () => bridgeCmd("security", ["blocked"]),
+        listening: () => bridgeCmd("security", ["listening"]),
+        configs:   () => bridgeCmd("security", ["configs"]),
+        read:      (name) => bridgeCmd("security", ["read", name]),
+        log:       (name, lines = 300) => bridgeCmd("security", ["log", name, "-n", String(lines)]),
+        sandbox:   () => bridgeCmd("security", ["sandbox"]),
+        kernels:   () => bridgeCmd("security", ["kernels"]),
+        pax:       () => bridgeCmd("security", ["pax"]),
+        rsbac:     () => bridgeCmd("security", ["rsbac"]),
+        integrity: () => bridgeCmd("security", ["integrity"]),
+        devices:   () => bridgeCmd("security", ["devices"]),
+        // changes (superuser required)
+        lsmBoot:   (name, on) => bridgeCmd("security", ["lsm", "boot", name, on ? "on" : "off", "--yes"], { superuser: "require" }),
+        lockdown:  (level, atBoot) => bridgeCmd("security", ["lockdown", level, ...(atBoot ? ["--boot", "--yes"] : [])], { superuser: "require" }),
+        hardenSet: (key, value) => bridgeCmd("security", ["harden", "set", key, value, "--save"], { superuser: "require" }),
+        hardenRecommended: () => bridgeCmd("security", ["harden", "recommended", "--save"], { superuser: "require" }),
+        service:   (name, action) => bridgeCmd("security", ["service", name, action], { superuser: "require" }),
+        block:     (addr) => bridgeCmd("security", ["block", addr], { superuser: "require" }),
+        unblock:   (addr) => bridgeCmd("security", ["unblock", addr], { superuser: "require" }),
+        firecfg:   (on) => bridgeCmd("security", ["sandbox", "firecfg", on ? "on" : "off"], { superuser: "require" }),
+        kernelEntry: (key, on) => bridgeCmd("security", ["kernels", "entry", key, on ? "yes" : "no", "--yes"], { superuser: "require" }),
+        paxSoftmode: (on) => bridgeCmd("security", ["pax", "softmode", on ? "1" : "0"], { superuser: "require" }),
+        paxMark:   (program, flags) => bridgeCmd("security", ["pax", "mark", program, flags], { superuser: "require" }),
+        paxMarkJit: () => bridgeCmd("security", ["pax", "mark-jit"], { superuser: "require" }),
+        rsbacSoftmode: (on) => bridgeCmd("security", ["rsbac", "softmode", on ? "on" : "off", "--yes"], { superuser: "require" }),
+        rsbacModule: (name, state) => bridgeCmd("security", ["rsbac", "module", name, state, "--yes"], { superuser: "require" }),
+        integrityBaseline: () => bridgeCmd("security", ["integrity", "baseline"], { superuser: "require" }),
+        integrityAccept: (path) => bridgeCmd("security", ["integrity", "accept", path], { superuser: "require" }),
+        devicesBaseline: () => bridgeCmd("security", ["devices", "baseline"], { superuser: "require" }),
+        devicesTrust: (id) => bridgeCmd("security", ["devices", "trust", id], { superuser: "require" }),
+        devicesBlock: (id) => bridgeCmd("security", ["devices", "block", id], { superuser: "require" }),
+        devicesAllow: (id) => bridgeCmd("security", ["devices", "allow", id], { superuser: "require" }),
+        write: async (name, text) => {
+            const out = await cockpit.spawn(["python3", `${BRIDGE_DIR}/security.py`, "write", name],
+                                            { superuser: "require", err: "message" }).input(text);
+            return JSON.parse(out);
+        },
+    },
+
     integrity: {
         // Subcommands aligned with bridge/integrity.py COMMANDS:
         //   score → trust score from lynis
@@ -498,15 +548,15 @@ export const bridge = {
         certs:      () => bridgeCmd("auth", ["certs"]),
     },
 
-    // v0.0.38: Kata panel rewritten as vanilla JS backed by bridge/kata.py.
-    // The v0.0.35-v0.0.37 React bundle is deleted (it showed hardcoded
-    // mock data — 5 fake sandboxes, fake metrics, fake PXE status).
-    // Every method below calls the REAL Kata Containers 3.x APIs:
+    // Kata: vanilla JS backed by bridge/kata.py. Every method calls the
+    // Kata Containers 3.x interfaces:
     //   - list/inspect/metrics → kata-monitor HTTP /sandboxes, /agent-url,
     //     /metrics?sandbox=<id> + filesystem /run/vc/sbs/, /run/kata/
     //   - summary/version/check → kata-runtime version/env --json/check
     //   - pxeStatus → systemctl is-active dnsmasq + real /srv/tftp probes
-    //   - qcrowsList → filesystem /usr/share/sysdeck/kata/qcrows/ — since
+    //   - qcrowsList → filesystem /usr/share/qcrows/ (production
+    //     "enabled" view; dev-pool activation symlinks are followed) —
+    //     since
     //     the cockpit-kata master spec v0.2 this is FORMAT-AWARE: each
     //     archive is parsed in memory (metadata.toml + menu.toml), so
     //     the panel shows image name/version/arch/kernel/hypervisors.
@@ -556,9 +606,8 @@ export const bridge = {
     },
 
     fester: {
-        // v0.2.0 — real integration with the vendored fester service
-        // (web/mini-services/fester, REST on :3010). The old build-jobs
-        // stub that listed systemd units is gone.
+        // The vendored Fester service (web/mini-services/fester,
+        // REST on 127.0.0.1:3010) through bridge/fester.py.
         status:   () => bridgeCmd("fester", ["status"]),
         metrics:  () => bridgeCmd("fester", ["metrics"]),
         builds:   () => bridgeCmd("fester", ["builds"]),
@@ -570,30 +619,6 @@ export const bridge = {
         startBuild: (project, targets, opts) => bridgeCmd("fester", ["start-build", "--project", String(project), "--targets", (targets || []).join(","), ...((opts && opts.noCache) ? ["--no-cache"] : []), ...((opts && opts.retries != null) ? ["--retries", String(opts.retries)] : [])]),
         cancel:   (id) => bridgeCmd("fester", ["cancel", String(id)]),
         replay:   (buildId, label) => bridgeCmd("fester", ["replay", String(buildId), ...((label != null) ? ["--label", String(label)] : [])]),
-    },
-
-    klanker: {
-        // v0.3.0 NEW MODULE — the vendored klanker-gate service
-        // (master-build/klanker-gate): the Frosty Deno LLM gateway,
-        // REST on :8080. UPSTREAM: klanker-gate by TykoDev
-        // (https://github.com/TykoDev/klanker-gate, Apache-2.0) —
-        // not SysDeck code; see klanker-gate/ATTRIBUTION.md.
-        // Read-only polls hit the operator API
-        // (KLANKER_URL / KLANKER_ADMIN_TOKEN env, see bridge/klanker.py
-        // — the token travels as a bearer header only, never echoed);
-        // service/journal wrap systemctl + journalctl for the
-        // klanker-gate.service unit (superuser via the bridgeCmd
-        // default, so polkit prompts the operator).
-        status:    () => bridgeCmd("klanker", ["status"]),
-        providers: () => bridgeCmd("klanker", ["providers"]),
-        models:    () => bridgeCmd("klanker", ["models"]),
-        vkeys:     () => bridgeCmd("klanker", ["vkeys"]),
-        logs:      (limit) => bridgeCmd("klanker", ["logs", "--limit", String(limit ?? 25)]),
-        analytics: () => bridgeCmd("klanker", ["analytics"]),
-        runtime:   () => bridgeCmd("klanker", ["runtime"]),
-        service:   (action) => bridgeCmd("klanker", ["service", String(action)]),
-        journal:   (n) => bridgeCmd("klanker", ["journal", String(n ?? 40)]),
-        localstack: () => bridgeCmd("klanker", ["localstack"]),
     },
 
     glances: {

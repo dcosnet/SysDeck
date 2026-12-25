@@ -90,12 +90,18 @@ def check_helpers():
 
 
 def check_fallbacks():
-    orig = p.run
+    # no tool output AND no state files: the honest answer is an empty list
+    # (patch the file reader too, or a host that really runs lunar/sorcery
+    # answers from /var/state and the check measures the host, not the code)
+    orig, orig_read = p.run, p._read_text
     p.run = lambda argv, timeout=60, ok_rcs=(): ""
-    assert p._lunar_list_installed() == []
-    assert p._sorcery_list_installed() == []
-    assert p._lunar_list_updates() == []
-    p.run = orig
+    p._read_text = lambda path: ""
+    try:
+        assert p._lunar_list_installed() == []
+        assert p._sorcery_list_installed() == []
+        assert p._lunar_list_updates() == []
+    finally:
+        p.run, p._read_text = orig, orig_read
     print("lunar/sorcery honest-empty fallbacks OK")
 
 

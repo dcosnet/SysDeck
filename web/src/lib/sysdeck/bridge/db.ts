@@ -87,7 +87,7 @@ async function audit(action: string, detail: string) {
 }
 
 const SQLITE_ID = 'sqlite-local'
-const DB_PATH = path.join(process.cwd(), 'db', 'custom.db')
+const DB_PATH = path.join(process.cwd(), 'db', 'sysdeck.db')
 
 // ── engine registry (systemd unit + client binary + probes) ──────────
 

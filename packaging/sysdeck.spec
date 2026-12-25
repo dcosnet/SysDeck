@@ -7,7 +7,7 @@
 #       Debian/Ubuntu users: see packaging/debian/
 
 Name:           sysdeck
-Version:        0.4.6
+Version:        0.4.8
 Release:        1%{?dist}
 Summary:        Unified operations surface for Linux infrastructure
 
@@ -92,6 +92,15 @@ if [ $1 -eq 0 ]; then
 fi
 
 %changelog
+* Sat Dec 19 2026 Jeremy Anderson <info@dcos.net> - 0.4.8-1
+- v0.4.8: Fester WebSocket on /fester/ws; database renamed sysdeck.db;
+  generic git-server detection in the vps-webserver template; the AI
+  Gateway module and the vendored klanker-gate are removed; unused web
+  dependencies and worklog.md removed.
+
+* Fri Dec 18 2026 Jeremy Anderson <info@dcos.net> - 0.4.7-1
+- v0.4.7: LAN-only access and the OscillateOS security engine. A TCP-level guard (lan-guard.cjs) drops every connection from outside loopback, RFC 1918, link-local and IPv6 ULA ranges (SYSDECK_ALLOW_NETS narrows it; public ranges are refused) and the server will not start without it. New Security panel and sysdeck-security Cockpit plugin drive /usr/sbin/oscillateos-security: the same controls and audit log as the OscillateOS desktop Security window. Fleet and Fester nodes must be LAN addresses; Fester no longer invents node metrics or seeds history.
+
 * Sun Sep 27 2026 Jeremy Anderson <info@dcos.net> - 0.4.6-1
 - v0.4.6: QCrows format-aware Kata bridge. qcrows-list now parses
   metadata.toml + menu.toml from .qcrows archives in memory (image

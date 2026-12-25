@@ -21,17 +21,29 @@
 import { createHash } from 'crypto'
 import type { FesterEvent } from './events'
 import type { Store } from './store'
-import { stepsFor } from './targets'
+
+/** Demo step list for the synthetic history only (the real step lists come
+ *  from the build config, see targets.ts). */
+function stepsFor(project: string, targetName: string): { name: string; command: string; deps: string[] }[] {
+  const prefix = `${project}:${targetName}`
+  const names = ['fetch', 'toolchain', 'configure', 'compile', 'test', 'package', 'stamp']
+  const cmds = ['git clone --depth 1', 'btc --verify golden-image', './configure --prefix=/usr', 'make -j$(nproc)', 'make check', 'make package', 'btc --stamp outputs']
+  return names.map((n, i) => ({
+    name: `${prefix}:${n}`,
+    command: cmds[i],
+    deps: n === 'package' ? [`${prefix}:compile`, `${prefix}:test`] : i === 0 ? [] : [`${prefix}:${names[i - 1]}`],
+  }))
+}
 
 const HOUR = 3600
 
 /** Synthetic node state snapshot used to compute the historical scores. */
 const NODE_STATS: Record<string, { cpu: number; temp: number; jobs: number; max: number; policy?: 'preferred' | 'avoid' }> = {
   localhost: { cpu: 18, temp: 46, jobs: 1, max: 4, policy: 'preferred' },
-  'x99-v3': { cpu: 34, temp: 48, jobs: 2, max: 24 },
-  'x99-v4': { cpu: 22, temp: 51, jobs: 0, max: 30 },
-  'rpi-1': { cpu: 41, temp: 55, jobs: 0, max: 4, policy: 'avoid' },
-  'ryzen-1': { cpu: 28, temp: 44, jobs: 1, max: 16 },
+  'build-1': { cpu: 34, temp: 48, jobs: 2, max: 24 },
+  'build-2': { cpu: 22, temp: 51, jobs: 0, max: 30 },
+  'build-3': { cpu: 41, temp: 55, jobs: 0, max: 4, policy: 'avoid' },
+  'build-4': { cpu: 28, temp: 44, jobs: 1, max: 16 },
 }
 
 function scoreFor(node: string): { score: number; reason: string } {
@@ -116,7 +128,7 @@ export function seedHistory(store: Store): number {
 /** Emit one seeded build: build row + full event timeline + replay session. */
 function seedBuild(plan: SeedPlan, emit: (ev: FesterEvent) => void, store: Store, writes: Promise<unknown>[]): void {
   const steps = stepsFor(plan.project, plan.targets[0])
-  const nodeRotation = ['localhost', 'x99-v4', 'x99-v3', 'ryzen-1', 'x99-v4', 'x99-v3', 'localhost']
+  const nodeRotation = ['localhost', 'build-2', 'build-1', 'build-4', 'build-2', 'build-1', 'localhost']
   const baseDurations = [1240, 3210, 860, 4870, 2110, 1620, 410]
 
   // deterministic per-build duration jitter
@@ -308,7 +320,7 @@ function seedBuild(plan: SeedPlan, emit: (ev: FesterEvent) => void, store: Store
   store.createSession(plan.buildId, plan.sessionLabel, { createdAt: t + 30 })
 }
 
-/** transitive downstream test over the canonical step list */
+/** transitive downstream test over the configured step list */
 function isDownstreamOf(steps: { name: string; deps: string[] }[], name: string, of: string): boolean {
   const byName = new Map(steps.map((s) => [s.name, s]))
   const seen = new Set<string>()

@@ -6,8 +6,7 @@ real Cockpit manifest contract, as defined by the actual source code:
   - pkg/shell/util.tsx     (how menu paths are resolved)
   - src/cockpit/packages.py (server-side manifest parsing + validation)
 
-This test was previously (v0.0.19, v0.0.20) based on inferences and wrong.
-This version is based on what the source code actually does.
+The checks follow what Cockpit's source does, quoted below.
 
 ==== The real contract (from pkg/shell/manifests.ts) ====
 

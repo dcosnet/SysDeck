@@ -89,6 +89,7 @@
        v0.3.0: added sysdeck-klanker (AI gateway client panel). -->
   <launchable type="cockpit-manifest">sysdeck-containers</launchable>
   <launchable type="cockpit-manifest">sysdeck-firewall</launchable>
+  <launchable type="cockpit-manifest">sysdeck-security</launchable>
   <launchable type="cockpit-manifest">sysdeck-integrity</launchable>
   <launchable type="cockpit-manifest">sysdeck-netsec</launchable>
   <launchable type="cockpit-manifest">sysdeck-mesh</launchable>
@@ -113,7 +114,6 @@
   <launchable type="cockpit-manifest">sysdeck-monitoring</launchable>
   <launchable type="cockpit-manifest">sysdeck-modules</launchable>
   <launchable type="cockpit-manifest">sysdeck-services</launchable>
-  <launchable type="cockpit-manifest">sysdeck-klanker</launchable>
 
   <categories>
     <category>System</category>
@@ -132,6 +132,16 @@
   </keywords>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="0.4.8" date="2026-12-19">
+      <description>
+        <p>v0.4.8: the Fester event stream uses the fixed WebSocket path /fester/ws, the database file is sysdeck.db, the vps-webserver firewall template detects any self-hosted git server, and the AI Gateway module with the vendored klanker-gate is removed. Unused web dependencies are removed.</p>
+      </description>
+    </release>
+    <release version="0.4.7" date="2026-12-18">
+      <description>
+        <p>v0.4.7: LAN-only access and the OscillateOS security engine. A TCP-level guard (lan-guard.cjs) drops every connection from outside loopback, RFC 1918, link-local and IPv6 ULA ranges (SYSDECK_ALLOW_NETS narrows it; public ranges are refused) and the server will not start without it. New Security panel and sysdeck-security Cockpit plugin drive /usr/sbin/oscillateos-security: the same controls and audit log as the OscillateOS desktop Security window. Fleet and Fester nodes must be LAN addresses; Fester no longer invents node metrics or seeds history.</p>
+      </description>
+    </release>
     <release version="0.4.5" date="2026-09-17">
       <description>
         <p>v0.4.5: production-hardening release from a full
@@ -734,7 +744,7 @@
         Debian, so the Builder panel was permanently 'inactive' on
         every distro this suite actually ships to.</p>
         <p>Rewritten bridge/builder.py detects and surfaces the
-        canonical image-builder backends for the target distros:
+        standard image-builder backends for the target distros:
         Arch Linux uses mkosi (primary, systemd's image builder) plus
         archiso (bootable Live ISOs); Debian uses vmdb2 (primary, the
         Debian project's own image builder) plus live-build (Debian

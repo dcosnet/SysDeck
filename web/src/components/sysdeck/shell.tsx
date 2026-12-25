@@ -177,9 +177,12 @@ export function SysDeckShell({
   // session clock — set immediately, then refresh the countdown chip
   // twice a minute
   useEffect(() => {
-    setNow(Date.now())
+    const first = setTimeout(() => setNow(Date.now()), 0)
     const t = setInterval(() => setNow(Date.now()), 30_000)
-    return () => clearInterval(t)
+    return () => {
+      clearTimeout(first)
+      clearInterval(t)
+    }
   }, [])
 
   const sessionRemaining = sessionExpiresAt - now
@@ -191,8 +194,9 @@ export function SysDeckShell({
     try {
       const saved = localStorage.getItem('sd_theme')
       if (saved) {
-        setTheme(saved)
         applySdTheme(saved)
+        // state follows in a microtask: no synchronous setState in the effect body
+        void Promise.resolve().then(() => setTheme(saved))
       }
     } catch {
       /* storage unavailable — bridge value below still applies */

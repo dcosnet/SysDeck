@@ -26,7 +26,7 @@ Subcommands:
   timeline <id> GET  /api/timeline/<id>
   sessions      GET  /api/sessions
   start-build --project <p> --targets <csv>
-                [--no-cache] [--retries <0-3>] [--fail-action <a>]
+                [--no-cache] [--retries <0-3>]
                 POST /api/build         → build_id
   cancel <id>   POST /api/builds/<id>/cancel
   replay <buildId> [--label <l>]
@@ -60,8 +60,8 @@ FESTER_TIMEOUT = 4  # seconds
 # graceful, same contract as the other bridge helpers).
 UNREACHABLE_MSG = (
     "fester service unreachable at {url} — start it with "
-    "`make fester-start` or `bun run dev` in web/mini-services/fester, "
-    "or set FESTER_URL"
+    "`npm run fester:build && npm run fester:start` in web/ (or the "
+    "sysdeck-fester service), or set FESTER_URL"
 )
 
 
@@ -83,6 +83,49 @@ def _quote(value: str) -> str:
     return urllib.parse.quote(str(value), safe="")
 
 
+# The console's database holds the session secret fester verifies. Only
+# root can read it: Cockpit runs this helper with superuser "try", so an
+# administrator's calls carry a short-lived console token naming them;
+# anyone else gets fester's 401.
+SYSDECK_DBS = [
+    os.environ.get("FESTER_SYSDECK_DB", ""),
+    "/var/lib/sysdeck/sysdeck.db",
+    "/opt/sysdeck/web/db/sysdeck.db",
+]
+
+
+def _auth_headers() -> dict:
+    if not hasattr(os, "geteuid") or os.geteuid() != 0:
+        return {}
+    import base64
+    import hashlib
+    import hmac
+    import sqlite3
+    import time
+
+    for path in SYSDECK_DBS:
+        if not path or not os.path.isfile(path):
+            continue
+        try:
+            con = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=2)
+            try:
+                row = con.execute("SELECT value FROM SdKv WHERE key = 'web.session.secret'").fetchone()
+            finally:
+                con.close()
+        except sqlite3.Error:
+            continue
+        if not row or not row[0]:
+            continue
+        exp = str(int(time.time() * 1000) + 90_000)
+        user = base64.urlsafe_b64encode(b"sysdeck-internal").decode().rstrip("=")
+        body = f"v2.{exp}.{user}"
+        sig = hmac.new(row[0].encode(), body.encode(), hashlib.sha256).hexdigest()
+        who = os.environ.get("SUDO_USER") or os.environ.get("PKEXEC_UID") or "admin"
+        who = "".join(ch for ch in f"cockpit-{who}" if ch.isalnum() or ch in "._@-")[:64]
+        return {"Cookie": f"sd_session={body}.{sig}", "X-SysDeck-User": who, "X-SysDeck-Admin": "1"}
+    return {}
+
+
 def _request(path: str, method: str = "GET", body: dict | None = None) -> dict:
     """One HTTP call against the fester service. Returns parsed JSON.
 
@@ -93,7 +136,7 @@ def _request(path: str, method: str = "GET", body: dict | None = None) -> dict:
     """
     url = FESTER_URL + path
     data = None
-    headers = {"Accept": "application/json"}
+    headers = {"Accept": "application/json", **_auth_headers()}
     if body is not None:
         data = json.dumps(body).encode("utf-8")
         headers["Content-Type"] = "application/json"
@@ -169,7 +212,6 @@ def cmd_start_build(args: list[str]) -> dict:
     no_cache = False
     retries = 0
     retries_given = False
-    fail_action = None
 
     i = 0
     while i < len(args):
@@ -193,9 +235,6 @@ def cmd_start_build(args: list[str]) -> dict:
             if not 0 <= retries <= 3:
                 return {"ok": False, "error": f"retries must be an integer between 0 and 3: {retries}"}
             retries_given = True
-        elif arg == "--fail-action" and i + 1 < len(args):
-            fail_action = args[i + 1]
-            i += 2
         else:
             return {"ok": False, "error": f"unknown argument: {arg}"}
 
@@ -209,8 +248,6 @@ def cmd_start_build(args: list[str]) -> dict:
         body["noCache"] = True
     if retries_given:
         body["retries"] = retries
-    if fail_action:
-        body["failAction"] = fail_action
     return _post("/api/build", body)
 
 

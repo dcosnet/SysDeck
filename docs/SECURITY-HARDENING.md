@@ -203,9 +203,9 @@ commercial web admin UI panels that v0.0.36 did not reach.
 | CVE | Year | Product | Vector | Root cause | Lesson applied |
 |-----|------|---------|--------|------------|----------------|
 | CVE-2026-41940 | 2026 | cPanel & WHM (all versions after 11.40) | Pre-auth, network, CVSS 9.8, CISA KEV | CRLF injection in on-disk session file. cpsrvd's HTTP Basic auth handler calls `Cpanel::Session::saveSession()` directly, bypassing `filter_sessiondata()` which strips CR/LF. Attacker injects `user=root`, `hasroot=1`, `tfa_verified=1` into the pre-auth session file. | `_sanitize_for_file()` strips `\r\n\0` from any value written to a line-oriented file (session, polkit action, sudoers, cron, /etc/hosts, DNS zone, nginx/apache conf). |
-| CVE-2026-29205 | 2026 | cPanel cpdavd (CalDAV, ports 2079/2080) | Pre-auth, network, root file read | Validate-then-decode path traversal. Regex `^/calendars/([^/]+)/([^/]+)(/.*)?$` runs on the **raw URI**, so `%2F` satisfies `[^/]+`. Then `uri_unescape()` decodes it into a real `/`. | `_decode_then_validate()` URL-decodes FIRST, then canonicalizes via `os.path.realpath`, then validates. Rejects encoded path-traversal sequences (`%2e`, `%2f`, `%5c`, `%00`, `%0a`, `%0d`). |
+| CVE-2026-29205 | 2026 | cPanel cpdavd (CalDAV, ports 2079/2080) | Pre-auth, network, root file read | Validate-then-decode path traversal. Regex `^/calendars/([^/]+)/([^/]+)(/.*)?$` runs on the **raw URI**, so `%2F` satisfies `[^/]+`. Then `uri_unescape()` decodes it into a real `/`. | `_decode_then_validate()` URL-decodes FIRST, then normalizes via `os.path.realpath`, then validates. Rejects encoded path-traversal sequences (`%2e`, `%2f`, `%5c`, `%00`, `%0a`, `%0d`). |
 | CVE-2026-58048 | 2026 | cPanel DB management | Authenticated low-priv → SQL as DB root, CVSS 9.4 | Improper preservation of SQL mode when renaming a database. Rename path drops SQL mode restrictions. | `_validate_mysql_identifier()` enforces `^[A-Za-z_$][A-Za-z0-9_$]{0,63}$`, rejects MySQL reserved words, rejects embedded backticks. Identifiers always backtick-quoted. |
-| CVE-2025-66429 | 2025 | cPanel Team Manager API (v110–132) | Authenticated low-priv → root file write, CVSS 8.8 | Path traversal in Team Manager API. User-controlled path concatenated into filesystem path without canonicalization; writes to `/etc/sudoers`, `/root/.ssh/authorized_keys`, `/etc/cron.d/`. | `_resolve_path_under_base()` (v0.0.36) already covers this; v0.0.37 adds the FIM recommendation in the checklist. |
+| CVE-2025-66429 | 2025 | cPanel Team Manager API (v110–132) | Authenticated low-priv → root file write, CVSS 8.8 | Path traversal in Team Manager API. User-controlled path concatenated into filesystem path without normalization; writes to `/etc/sudoers`, `/root/.ssh/authorized_keys`, `/etc/cron.d/`. | `_resolve_path_under_base()` (v0.0.36) already covers this; v0.0.37 adds the FIM recommendation in the checklist. |
 | CVE-2023-29489 | 2023 | cPanel before 11.109.9999.116 | Pre-auth reflected XSS on cpsrvd error page, ~1.2M assets affected | Error page echoed the invalid webcall ID without escaping. | JS panel uses `escapeHtml()` / `textContent`, never `innerHTML` on bridge data (v0.0.36 B2.1). |
 | CVE-2018-20898 | 2018 | cPanel (TSR-2018-0003) | Authenticated, CVSS 6.4 | API tokens retained ACLs that were removed from accounts. When an ACL was revoked, outstanding API tokens kept their old privileges. | Documented in checklist — token ACLs must be re-checked live on every privileged op, never cached. |
 | CVE-2025-66431 | 2025 | Plesk Obsidian 18.0.73/74 on Linux | Authenticated Plesk user → RCE as root on domain creation | Domain-creation mechanism executes code as root. The `relink-vhost-logs` helper runs as root with insufficiently-validated domain input. Vendor workaround replaces the helper with a no-op `:`. | `_validate_domain()` rejects shell metacharacters, path separators, whitespace, `..`, leading/trailing hyphens, IDN (must be punycode first), enforces 253-char max / 63-char label max. |
@@ -331,3 +331,61 @@ backtick-quoted in generated SQL.
 - slcyber/assetnote cPanel research: <https://slcyber.io/blog/>
 - CISA KEV catalog (CVE-2026-41940): <https://www.cisa.gov/known-exploited-vulnerabilities-catalog>
 
+
+---
+
+## LAN-only access (v0.4.7)
+
+SysDeck serves plain HTTP and signs in with Unix passwords. It must only
+ever answer machines on the local network.
+
+| Layer | What enforces it |
+|-------|------------------|
+| TCP, before HTTP | `web/lan-guard.cjs`, preloaded with `node --require ./lan-guard.cjs server.js`, wraps `net.Server.prototype.emit('connection')` and destroys any socket whose peer is outside `SYSDECK_ALLOW_NETS`. No route, static file or websocket upgrade is reachable from outside. IPv4-mapped IPv6 peers (`::ffff:a.b.c.d`) and scoped link-local addresses are normalised first. |
+| Configuration | `SYSDECK_ALLOW_NETS` may only narrow the default (loopback, 10/8, 172.16/12, 192.168/16, 169.254/16, ::1, fe80::/10, fc00::/7). An entry whose first or last address falls outside those ranges (`0.0.0.0/0`, `10.0.0.0/7`, a public address) stops the server at startup (exit 78). |
+| Fail closed | `src/instrumentation.ts` exits the server (78) when the guard is not loaded, so `node server.js` without `--require` does not serve. |
+| Reverse proxy | Behind a proxy every peer is 127.0.0.1, so the proxy filters: the shipped `web/Caddyfile` answers 403 to anything outside `private_ranges` + link-local. |
+| Outbound | Fleet nodes (`fleet.addNode`, probes of stored rows and cockpit peers) and Fester nodes must be LAN addresses or names that resolve only to them; non-LAN hosts are refused and never contacted. |
+
+Tests: `node --test web/tests/` (run by `make check`) covers address
+classification and allow-list validation; the guard was also checked
+against a running server (allowed peer gets HTTP 200; with
+`SYSDECK_ALLOW_NETS=10.0.0.0/8`, a 127.0.0.1 client's connection is reset
+before any response).
+
+## Security panel privilege model (v0.4.7)
+
+The Security panel runs `/usr/sbin/oscillateos-security --json` (argv only,
+no shell). Every argument is validated against a plain charset and may not
+start with `-`, so option injection is impossible; enumerated values
+(lockdown level, service action, RSBAC state) are matched against fixed
+lists. Changes need an admin session. Reads that would show root-only
+material through the root engine (logs, config files, blocked and
+listening addresses, file fingerprints, devices) need an admin session too,
+even with `SYSDECK_MUTATIONS=any`. Each change is recorded in the engine's
+audit log as `sysdeck:<user>` (Cockpit: `cockpit:<user>`).
+
+## Fester builds (v0.4.7)
+
+Fester runs real build commands, so it is gated harder than a viewer:
+
+- Commands come only from `/etc/sysdeck/fester.json`; the API names a
+  configured project and targets, never a command. As root, fester ignores
+  that file (and `fester-nodes.json`) unless root owns it and group/others
+  cannot write it.
+- Steps run as an unprivileged build user (`run_as`, default `fester`;
+  libuv drops root's supplementary groups), in their own process group, with
+  a per-step timeout. A build does not start when that account is missing.
+- Starting/cancelling builds, debugger commands and node policy need an
+  administrator, checked by the console before proxying and again by fester
+  (it reads the user from the HMAC session token; `X-SysDeck-User` /
+  `X-SysDeck-Admin` are honoured only next to the console's own
+  server-minted token). The Cockpit helper mints that token only as root
+  (superuser), so non-admin Cockpit users get 401.
+- Fester listens on loopback only (other `FESTER_HOST` values exit 78).
+  Browsers reach only its WebSocket stream, through `ws-gateway.cjs` (or the
+  Caddyfile): upgrades on `/fester/ws`, nothing else, and
+  only after `lan-guard.cjs` has accepted the peer.
+- Remote nodes: LAN IP addresses only; `ssh -tt` with `BatchMode=yes` (keys,
+  never passwords), `StrictHostKeyChecking=accept-new` (a changed host key
+  fails).

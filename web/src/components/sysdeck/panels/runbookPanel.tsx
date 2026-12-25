@@ -108,9 +108,8 @@ export default function RunbookPanel() {
             {[
               ['Cockpit plugin shell', `one page at / with a ${MODULES.length}-module sidebar registry`],
               ['bridge/*.py (28 helpers)', 'POST /api/bridge → TypeScript bridge modules, same command surface'],
-              ['cockpit.conf + file state', 'Prisma + SQLite at db/custom.db (theme, baselines, runs)'],
+              ['cockpit.conf + file state', 'Prisma + SQLite at db/sysdeck.db (theme, baselines, runs)'],
               ['Fester (sidecar)', 'bundled mini-service on :3010 — REST proxied, events over WebSocket'],
-              ['klanker-gate', 'optional — point the AI Gateway panel at any running gateway'],
               ['systemd / root', 'not required — unprivileged user, any Linux/BSD/macOS'],
             ].map(([was, now]) => (
               <div key={was} className="rounded-md border bg-card/60 p-2.5">
@@ -135,7 +134,7 @@ export default function RunbookPanel() {
           { k: 'web edition', v: ':3000', h: 'next dev / standalone server' },
           { k: 'bridge', v: '/api/bridge', h: 'POST {module, command, args}' },
           { k: 'fester', v: ':3010', h: 'optional — DAG orchestrator' },
-          { k: 'state', v: 'SQLite', h: 'db/custom.db via Prisma' },
+          { k: 'state', v: 'SQLite', h: 'db/sysdeck.db via Prisma' },
         ].map((s) => (
           <div key={s.k} className="rounded-lg border bg-card p-3">
             <p className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
@@ -157,7 +156,7 @@ export default function RunbookPanel() {
             <span className="font-mono text-[11px]">curl -fsSL https://bun.sh/install | bash</span> anywhere else.
           </li>
           <li>
-            …or <strong>Node.js ≥ 20</strong> for the build-only path (see step 5 — <span className="font-mono text-[11px]">node .next/standalone/server.js</span>).
+            …or <strong>Node.js ≥ 20</strong> for the build-only path (see step 5 — <span className="font-mono text-[11px]">node --require ./lan-guard.cjs server.js</span>).
           </li>
           <li>~200 MB disk for dependencies, ~512 MB RAM. SQLite is bundled via Prisma — no database server.</li>
           <li>
@@ -185,18 +184,17 @@ make web-dev        # bun install + db:push + fester + next dev :3000`}
           label="web/"
           code={`cd sysdeck-0.3.1-master/web
 bun install                     # dependencies
-bun run db:push                 # create + migrate db/custom.db (SQLite)
+bun run db:push                 # create + migrate db/sysdeck.db (SQLite)
 bun run dev                     # Next.js on :3000
 
-# optional — the Fester DAG orchestrator (own service, :3010):
-cd mini-services/fester
-bun install
-bun run dev                     # bun --hot index.ts`}
+# optional — the Fester build orchestrator (own service, 127.0.0.1:3010, node;
+# builds come from /etc/sysdeck/fester.json):
+npm run fester:build && npm run fester:start`}
         />
         <Note>
           The Fester panel proxies REST through <span className="font-mono">/api/fester</span> (server-side, no extra
           port exposure) and streams live build events over WebSocket through the gateway (
-          <span className="font-mono">/?XTransformPort=3010</span>). Without the service running, the Fester panel
+          <span className="font-mono">/fester/ws</span>). Without the service running, the Fester panel
           says so — everything else works.
         </Note>
       </Step>
@@ -210,16 +208,16 @@ bun run dev                     # bun --hot index.ts`}
           label="web/ — bun"
           code={`bun install
 bun run build                   # next build + fold static/ & public/ into standalone
-PORT=3000 HOSTNAME=0.0.0.0 bun run start`}
+PORT=3000 SYSDECK_HOST=0.0.0.0 npm run start   # LAN peers only`}
         />
         <CodeBlock
           label="web/ — node-only hosts"
           code={`bun run build                    # or: npx next build
-PORT=3000 HOSTNAME=0.0.0.0 node .next/standalone/server.js`}
+cd .next/standalone && PORT=3000 HOSTNAME=0.0.0.0 node --require ./lan-guard.cjs server.js`}
         />
         <Note tone="warn">
           Run <span className="font-mono">bun run db:push</span> once before the first production start — the SQLite
-          file lives at <span className="font-mono">db/custom.db</span> (path from{' '}
+          file lives at <span className="font-mono">db/sysdeck.db</span> (path from{' '}
           <span className="font-mono">DATABASE_URL</span> in .env). Keep the bundle layout intact so{' '}
           <span className="font-mono">../db</span> resolves.
         </Note>
@@ -242,9 +240,9 @@ Type=simple
 User=sysdeck
 WorkingDirectory=/opt/sysdeck/web
 Environment=PORT=3000
-Environment=HOSTNAME=0.0.0.0
+Environment=SYSDECK_HOST=0.0.0.0
 Environment=NODE_ENV=production
-ExecStart=/usr/bin/bun run start
+ExecStart=/usr/bin/npm run start
 Restart=on-failure
 RestartSec=3
 
@@ -259,9 +257,10 @@ After=network-online.target sysdeck-web.service
 
 [Service]
 Type=simple
-User=sysdeck
+# root reads the console secret; steps run as run_as (fester.json)
+User=root
 WorkingDirectory=/opt/sysdeck/web/mini-services/fester
-ExecStart=/usr/bin/bun index.ts
+ExecStart=/usr/bin/node dist/index.js
 Restart=on-failure
 RestartSec=3
 
@@ -287,10 +286,9 @@ sudo systemctl enable --now sysdeck-web.service sysdeck-fester.service`}
             </thead>
             <tbody className="font-mono text-[11px]">
               {[
-                ['DATABASE_URL', 'file:../db/custom.db', 'SQLite file for theme, baselines, runs (Prisma)'],
-                ['KLANKER_URL', '—', 'AI Gateway panel → live gateway (e.g. http://127.0.0.1:8080)'],
-                ['KLANKER_ADMIN_TOKEN', '—', 'admin token for that gateway (FROSTY_ADMIN_TOKEN)'],
+                ['DATABASE_URL', 'file:../db/sysdeck.db', 'SQLite file for theme, baselines, runs (Prisma)'],
                 ['PORT / HOSTNAME', '3000 / localhost', 'standalone server bind (use 0.0.0.0 for LAN)'],
+                ['SYSDECK_ALLOW_NETS', 'all private ranges', 'peers accepted by lan-guard.cjs; public ranges refused'],
               ].map(([v, d, p]) => (
                 <tr key={v} className="border-b last:border-0">
                   <td className="px-3 py-2 text-foreground">{v}</td>
@@ -301,25 +299,29 @@ sudo systemctl enable --now sysdeck-web.service sysdeck-fester.service`}
             </tbody>
           </table>
         </div>
-        <Note>
-          With no <span className="font-mono">KLANKER_URL</span>, the AI Gateway panel renders honest empty tables
-          (it fills with <span className="font-mono">LIVE</span> data automatically when the gateway answers). On Arch,
-          the gateway is one package away — <span className="font-mono">klanker-gate/arch/INSTALL-ARCH.md</span>.
-        </Note>
       </Step>
 
       <Step n="7" title="Reverse proxy + WebSocket gateway">
         <p className="text-xs">
-          A bundled <span className="font-mono">Caddyfile</span> implements the port-gateway pattern: every request
-          carrying <span className="font-mono">?XTransformPort=&lt;port&gt;</span> is forwarded to that localhost port
-          (this is how the Fester event stream crosses the single public port). Adapt the listener to your domain:
+          The bundled <span className="font-mono">Caddyfile</span> forwards the Fester event stream: WebSocket upgrades on{' '}
+          <span className="font-mono">/fester/ws</span> go to Fester on 127.0.0.1:3010, everything else to the console. No
+          other port is reachable through the proxy. Adapt the listener to your host name:
         </p>
         <CodeBlock
           label="Caddyfile (bundled — caddy run)"
           code={`sysdeck.example.com {
-    @ws query XTransformPort=*
-    handle @ws {
-        reverse_proxy localhost:{query.XTransformPort}
+    # LAN only: behind a proxy SysDeck sees every peer as 127.0.0.1
+    @outside_lan not remote_ip private_ranges 169.254.0.0/16 fe80::/10
+    respond @outside_lan 403
+
+    # Fester event stream: WebSocket upgrades on one fixed path
+    @fester_ws {
+        path /fester/ws
+        header Connection *Upgrade*
+        header Upgrade websocket
+    }
+    handle @fester_ws {
+        reverse_proxy 127.0.0.1:3010
     }
     handle {
         reverse_proxy 127.0.0.1:3000
@@ -328,16 +330,20 @@ sudo systemctl enable --now sysdeck-web.service sysdeck-fester.service`}
         />
         <CodeBlock
           label="nginx equivalent"
-          code={`location / {
-    proxy_pass http://127.0.0.1:3000;
+          code={`# LAN only (behind a proxy SysDeck sees every peer as 127.0.0.1)
+allow 127.0.0.0/8; allow 10.0.0.0/8; allow 172.16.0.0/12; allow 192.168.0.0/16;
+allow ::1; allow fc00::/7; allow fe80::/10; deny all;
+
+location = /fester/ws {                     # Fester event stream
+    proxy_pass http://127.0.0.1:3010;
     proxy_http_version 1.1;
-    proxy_set_header Upgrade $http_upgrade;    # websocket (XTransformPort=3010)
+    proxy_set_header Upgrade $http_upgrade;
     proxy_set_header Connection "upgrade";
     proxy_set_header Host $host;
 }
-# ws traffic carries ?XTransformPort=3010 — split it to the fester port:
 location / {
-    if ($arg_XTransformPort) { proxy_pass http://127.0.0.1:$arg_XTransformPort; }
+    proxy_pass http://127.0.0.1:3000;
+    proxy_set_header Host $host;
 }`}
         />
       </Step>
@@ -347,12 +353,11 @@ location / {
           {[
             [
               'PrismaClientInitializationError / "database not found"',
-              'The SQLite file was never created — run bun run db:push in web/, and check DATABASE_URL points at db/custom.db relative to the bundle layout.',
+              'The SQLite file was never created — run bun run db:push in web/, and check DATABASE_URL points at db/sysdeck.db relative to the bundle layout.',
             ],
             ['Port 3000 already in use', 'Start with PORT=3001 bun run dev (or stop the other listener). Every URL stays relative.'],
             ['Panels show an N/A or empty inventory', 'Expected — the host lacks that backend (docker/kubectl/xmrig). Every panel reads real host state; absent backends yield honest empty tables, never fabricated rows. Install the backend and the panel fills on the next poll.'],
-            ['Fester panel says service unreachable', 'The mini-service is not running: (cd mini-services/fester && bun run dev). REST is proxied server-side; only the event stream needs the port gateway.'],
-            ['AI Gateway tables are empty', 'Set KLANKER_URL + KLANKER_ADMIN_TOKEN in web/.env, restart, or install the gateway via klanker-gate/arch/INSTALL-ARCH.md.'],
+            ['Fester panel says service unreachable', 'The mini-service is not running: (cd web && npm run fester:build && npm run fester:start). REST is proxied server-side; only the event stream needs the port gateway.'],
             ['Edits not appearing', 'Dev recompiles on save (check dev.log); production needs bun run build again.'],
           ].map(([sym, fix]) => (
             <div key={sym} className="rounded-md border bg-card/60 p-2.5">
@@ -377,7 +382,6 @@ location / {
             <Badge variant="outline" className="font-mono text-[10px]">bundle root = cockpit edition</Badge>
             <Badge variant="outline" className="font-mono text-[10px]">web/ = web edition</Badge>
             <Badge variant="outline" className="font-mono text-[10px]">web/mini-services/fester = orchestrator</Badge>
-            <Badge variant="outline" className="font-mono text-[10px]">klanker-gate/ = AI gateway</Badge>
           </div>
           <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
             <ExternalLink className="h-3 w-3" aria-hidden />

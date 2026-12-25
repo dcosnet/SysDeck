@@ -1,0 +1,36 @@
+{
+    "version": 0,
+    "name": "sysdeck-security",
+    "requires": {
+        "cockpit": "239"
+    },
+    "menu": {
+        "index": {
+            "label": "Security",
+            "order": 19,
+            "keywords": [
+                {
+                    "matches": [
+                        "security",
+                        "lsm",
+                        "lockdown",
+                        "hardening",
+                        "sysctl",
+                        "cowrie",
+                        "falco",
+                        "sshguard",
+                        "opensnitch",
+                        "firejail",
+                        "integrity",
+                        "usb",
+                        "devices",
+                        "openpax",
+                        "rsbac",
+                        "oscillateos"
+                    ]
+                }
+            ]
+        }
+    },
+    "content-security-policy": "default-src 'self' 'unsafe-inline'"
+}

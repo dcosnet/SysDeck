@@ -7,11 +7,11 @@
  * store-only historical builds: when no live action list is available the
  * DAG is reconstructed from the event journal — task_update(scheduled)
  * events carry meta.deps, and actions that were never scheduled (skipped
- * downstream) fall back to the canonical target DAG step list.
+ * downstream) fall back to the configured target DAG step list.
  */
 
 import type { FesterEvent } from './events'
-import { stepsFor } from './targets'
+import { findProject, findTarget, stepsFor } from './targets'
 
 export interface Autopsy {
   action: string
@@ -113,7 +113,7 @@ export function failureAutopsy(
  *  - deps: task_update(scheduled) events carry meta.deps
  *  - state: the LAST task_update/failure event per action wins
  *  - actions never scheduled (skipped/cancelled before the wave reached
- *    them) get their deps from the canonical target DAG when the action
+ *    them) get their deps from the configured target DAG when the action
  *    name matches the `<project>:<target>:<step>` convention.
  */
 function reconstructActions(events: FesterEvent[]): Map<string, ActionInfo> {
@@ -138,20 +138,23 @@ function reconstructActions(events: FesterEvent[]): Map<string, ActionInfo> {
     }
   }
 
-  // fill deps for never-scheduled actions from the canonical step DAG
+  // fill deps for never-scheduled actions from the configured step DAG
   for (const info of graph.values()) {
     if (info.deps.length > 0) continue
-    const canonical = canonicalDeps(info.name)
-    if (canonical) info.deps = canonical
+    const standard = configuredDeps(info.name)
+    if (standard) info.deps = standard
   }
 
   return graph
 }
 
-function canonicalDeps(actionName: string): string[] | null {
+function configuredDeps(actionName: string): string[] | null {
   const m = actionName.match(/^([^:]+):([^:]+):(.+)$/)
   if (!m) return null
-  const step = stepsFor(m[1], m[2]).find((s) => s.name === actionName)
+  const project = findProject(m[1])
+  const target = project ? findTarget(project, m[2]) : undefined
+  if (!project || !target) return null
+  const step = stepsFor(project, target).find((s) => s.name === actionName)
   return step ? step.deps : null
 }
 

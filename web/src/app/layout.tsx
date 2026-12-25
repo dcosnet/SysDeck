@@ -16,7 +16,7 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "SysDeck",
   description:
-    "SysDeck — every domain module behind one dashboard at dcos.net. Signed in with your Unix account (host PAM, the Cockpit way); detects every installed cockpit module — distro (machines, podman, networking, storage) and addon alike — and loads it into the console. Containers, firewall, integrity, mesh, vaults, fleet, Kata, firmware, image building, Fester DAG orchestration, the klanker-gate AI gateway and more.",
+    "SysDeck — every domain module behind one dashboard at dcos.net. Signed in with your Unix account (host PAM, the Cockpit way); detects every installed cockpit module — distro (machines, podman, networking, storage) and addon alike — and loads it into the console. Containers, firewall, integrity, mesh, vaults, fleet, Kata, firmware, image building and Fester DAG orchestration.",
   keywords: [
     "SysDeck",
     "system dashboard",
@@ -27,6 +27,8 @@ export const metadata: Metadata = {
     "monitoring",
   ],
   authors: [{ name: "Jeremy Anderson", url: "https://dcos.net" }],
+  icons: { icon: "/logo.svg" },
+  robots: { index: false, follow: false },
 };
 
 export default function RootLayout({

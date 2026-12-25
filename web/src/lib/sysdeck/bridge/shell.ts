@@ -5,10 +5,9 @@
 // (shell.disabled = JSON array of module ids) so toggles survive
 // restarts, and audited like every other operator action.
 //
-// The motivating case: "it should be easy to toggle this ai gateway on
-// or off in case i decide to use something like pi" — a disabled module
-// stops being offered anywhere in the shell while its bridge commands
-// stay available for scripts (only navigation is toggled, not access).
+// A disabled module stops being offered anywhere in the shell while its
+// bridge commands stay available for scripts (only navigation is
+// toggled, not access).
 //
 // 'overview' is protected: it is the landing view and always enabled.
 import { db } from '@/lib/db'

@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { BRIDGE_MODULES } from '@/lib/sysdeck/bridge'
-import { isMutation } from '@/lib/sysdeck/bridge/mutations'
+import { isMutation, needsAdmin } from '@/lib/sysdeck/bridge/mutations'
 import { SYSDECK_VERSION } from '@/lib/sysdeck/registry'
 import { currentSession, requireSession } from '@/lib/sysdeck/session'
 import { consoleUser } from '@/lib/sysdeck/users'
@@ -108,15 +108,20 @@ export async function POST(req: Request) {
   // Any signed-in unix account may look; commands that change operator
   // state or the host require an admin session. The OS boundary (root /
   // sudo -n with honest refusal) remains the enforcement of last resort.
-  if (MUTATIONS_REQUIRE_ADMIN && isMutation(modName, command)) {
+  // Admin reads are gated regardless of SYSDECK_MUTATIONS: 'any' widens who
+  // may change things, not who may read root-only logs and configs.
+  if ((MUTATIONS_REQUIRE_ADMIN && isMutation(modName, command)) || (needsAdmin(modName, command) && !isMutation(modName, command))) {
     const session = await currentSession()
     const user = session?.user
     const profile = user ? await consoleUser(user) : null
     if (!profile?.isAdmin) {
+      const hint = isMutation(modName, command)
+        ? 'sign in as an admin, or set SYSDECK_MUTATIONS=any for the single-operator posture'
+        : 'it shows root-only logs, files or addresses; sign in as an admin'
       return NextResponse.json(
         {
           ok: false,
-          error: `${modName}.${command} requires an admin session (wheel/sudo/adm or uid 0) — sign in as an admin, or set SYSDECK_MUTATIONS=any for the single-operator posture`,
+          error: `${modName}.${command} requires an admin session (wheel/sudo/adm or uid 0) — ${hint}`,
           module: modName,
           command,
         },

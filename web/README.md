@@ -9,10 +9,7 @@ in with your Unix account (the host PAM stack, exactly like Cockpit),
 every installed Cockpit module loads into this console's navigation,
 and every SysDeck module can likewise be loaded inside Cockpit — one
 module catalog, two front ends. The Fester DAG orchestrator is vendored
-as a dedicated service (`mini-services/fester`) and the klanker-gate LLM
-gateway alongside with Arch packaging. klanker-gate ("Frosty Deno") is by TykoDev
-(https://github.com/TykoDev/klanker-gate, Apache-2.0) — **not SysDeck
-code**; see `../klanker-gate/ATTRIBUTION.md` and `../THIRD_PARTY.md`.
+as a dedicated service (`mini-services/fester`).
 
 **This is a complete standalone application.** No Cockpit, no Python
 bridge, no systemd, no root — one Next.js process serves the whole
@@ -57,20 +54,20 @@ Granular equivalent (what `make web-dev` does):
 
     cd sysdeck-0.4.5-master/web
     bun install                     # dependencies
-    bun run db:push                 # create + migrate db/custom.db (SQLite)
+    bun run db:push                 # create + migrate db/sysdeck.db (SQLite)
     bun run dev                     # Next.js on :3000
 
-    # optional — the Fester DAG orchestrator (own service, :3010):
-    cd mini-services/fester
-    bun install
-    bun run dev                     # bun --hot index.ts
+    # optional — the Fester build orchestrator (own service, 127.0.0.1:3010,
+    # node >= 22.13; builds come from /etc/sysdeck/fester.json, see
+    # mini-services/fester/README.md):
+    npm run fester:build && npm run fester:start
 
 Open http://localhost:3000 — you'll get the **login screen**: sign in
 with a **Unix account** (verified by the host PAM stack, the same
 mechanism Cockpit uses; see §10 and `SYSDECK_AUTH_MODE` in §5). The
 Fester panel proxies REST through
 `/api/fester` (server-side) and streams live build events over
-WebSocket through the port gateway (`/?XTransformPort=3010`). Without
+WebSocket through the console gateway (`/fester/ws`). Without
 the service running, the Fester panel says so — everything else works.
 
 ## 3. Production build
@@ -81,15 +78,15 @@ The build emits a self-contained standalone server
     cd web
     bun install
     bun run build                   # next build + fold static/ & public/
-    PORT=3000 HOSTNAME=0.0.0.0 bun run start
+    PORT=3000 SYSDECK_HOST=0.0.0.0 npm run start   # LAN peers only (lan-guard.cjs)
 
 Node-only hosts:
 
     bun run build                    # or: npx next build
-    PORT=3000 HOSTNAME=0.0.0.0 node .next/standalone/server.js
+    cd .next/standalone && PORT=3000 HOSTNAME=0.0.0.0 node --require ./lan-guard.cjs server.js
 
 Run `bun run db:push` once before the first production start — the
-SQLite file lives at `db/custom.db` (path from `DATABASE_URL` in
+SQLite file lives at `db/sysdeck.db` (path from `DATABASE_URL` in
 .env). Keep the bundle layout intact so `../db` resolves.
 
 ## 4. systemd services (Arch Linux)
@@ -107,9 +104,9 @@ Deploy the extracted bundle to `/opt/sysdeck` and run:
     User=sysdeck
     WorkingDirectory=/opt/sysdeck/web
     Environment=PORT=3000
-    Environment=HOSTNAME=0.0.0.0
+    Environment=SYSDECK_HOST=0.0.0.0
     Environment=NODE_ENV=production
-    ExecStart=/usr/bin/bun run start
+    ExecStart=/usr/bin/npm run start
     Restart=on-failure
     RestartSec=3
 
@@ -124,9 +121,11 @@ Deploy the extracted bundle to `/opt/sysdeck` and run:
 
     [Service]
     Type=simple
-    User=sysdeck
+    # root reads the console's session secret; build steps run as the
+    # run_as account of /etc/sysdeck/fester.json (default: fester)
+    User=root
     WorkingDirectory=/opt/sysdeck/web/mini-services/fester
-    ExecStart=/usr/bin/bun index.ts
+    ExecStart=/usr/bin/node dist/index.js
     Restart=on-failure
     RestartSec=3
 
@@ -142,10 +141,12 @@ Enable:
 
 | variable             | default               | purpose                                        |
 |----------------------|-----------------------|------------------------------------------------|
-| `DATABASE_URL`       | `file:../db/custom.db`| SQLite file for theme, baselines, runs (Prisma)|
-| `KLANKER_URL`        | —                     | AI Gateway panel → live gateway (e.g. http://127.0.0.1:8080) |
-| `KLANKER_ADMIN_TOKEN`| —                     | admin token for that gateway (FROSTY_ADMIN_TOKEN) |
+| `DATABASE_URL`       | `file:../db/sysdeck.db`| SQLite file for theme, baselines, runs (Prisma)|
 | `PORT` / `HOSTNAME`  | `3000` / `localhost`  | standalone server bind (use 0.0.0.0 for LAN)  |
+| `SYSDECK_ALLOW_NETS` | all private ranges | peers accepted by `lan-guard.cjs` (CIDRs, comma/space separated); default loopback, 10/8, 172.16/12, 192.168/16, 169.254/16, ::1, fe80::/10, fc00::/7. Public ranges are refused at startup, and the server will not start without the guard |
+| `SYSDECK_SECURITY_ENGINE` | `/usr/sbin/oscillateos-security` | engine behind the Security panel |
+| `FESTER_CONFIG` | `/etc/sysdeck/fester.json` | Fester projects/targets: the only source of build commands (root-owned, not group/other-writable) |
+| `FESTER_NODES` | `/etc/sysdeck/fester-nodes.json` | Fester build nodes over ssh (JSON array; LAN IP hosts only); synthetic demo history only with `FESTER_SEED=1` |
 | `SYSDECK_AUTH_MODE` | `pam` | unix login policy: `pam` (host PAM only — run as root), `pam+local` (PAM first, SdUser scrypt fallback), `local` (console accounts only) |
 | `SYSDECK_PAM_SERVICE` | `sysdeck` | PAM stack to use; falls back to `login` when `/etc/pam.d/sysdeck` is absent |
 | `SYSDECK_PYTHON` | `python3` | interpreter that runs `scripts/pam-auth.py` |
@@ -155,21 +156,23 @@ Enable:
 | `SYSDECK_MUTATIONS` | `admin` | mutation policy: `admin` gates mutating bridge commands behind an admin session (wheel/sudo/adm or uid 0) — reads stay open to every signed-in unix account; `any` restores the single-operator posture |
 | `SYSDECK_TRUST_PROXY` | off | set `1` to honor `X-Forwarded-For` for rate-limit identity — only behind a trusted proxy; client-supplied headers are ignored by default |
 
-With no `KLANKER_URL`, the AI Gateway panel renders honest empty
-tables (they fill with LIVE data automatically when the gateway
-answers).
-
 ## 6. Reverse proxy + WebSocket gateway
 
-The bundled `Caddyfile` implements the port-gateway pattern: every
-request carrying `?XTransformPort=<port>` is forwarded to that
-localhost port (this is how the Fester event stream crosses the single
-public port). Adapt the listener to your domain:
+The bundled `Caddyfile` forwards the Fester event stream: WebSocket upgrades on `/fester/ws` go to Fester on 127.0.0.1:3010, everything else to the console. No other port is reachable through the proxy. Adapt the listener to your host name:
 
     sysdeck.example.com {
-        @ws query XTransformPort=*
-        handle @ws {
-            reverse_proxy localhost:{query.XTransformPort}
+        # LAN only: behind a proxy SysDeck sees every peer as 127.0.0.1
+        @outside_lan not remote_ip private_ranges 169.254.0.0/16 fe80::/10
+        respond @outside_lan 403
+
+        # Fester event stream: WebSocket upgrades on one fixed path
+        @fester_ws {
+            path /fester/ws
+            header Connection *Upgrade*
+            header Upgrade websocket
+        }
+        handle @fester_ws {
+            reverse_proxy 127.0.0.1:3010
         }
         handle {
             reverse_proxy 127.0.0.1:3000
@@ -178,11 +181,19 @@ public port). Adapt the listener to your domain:
 
 nginx equivalent:
 
+    # LAN only (behind a proxy SysDeck sees every peer as 127.0.0.1)
+    allow 127.0.0.0/8; allow 10.0.0.0/8; allow 172.16.0.0/12; allow 192.168.0.0/16;
+    allow ::1; allow fc00::/7; allow fe80::/10; deny all;
+
+    location = /fester/ws {                     # Fester event stream
+        proxy_pass http://127.0.0.1:3010;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+    }
     location / {
         proxy_pass http://127.0.0.1:3000;
-        proxy_http_version 1.1;
-        proxy_set_header Upgrade $http_upgrade;    # websocket (XTransformPort=3010)
-        proxy_set_header Connection "upgrade";
         proxy_set_header Host $host;
     }
 
@@ -190,56 +201,21 @@ nginx equivalent:
 
 - **PrismaClientInitializationError / "database not found"** — run
   `bun run db:push` in `web/`; check `DATABASE_URL` points at
-  `db/custom.db` relative to the bundle layout.
+  `db/sysdeck.db` relative to the bundle layout.
 - **Port 3000 already in use** — `PORT=3001 bun run dev`.
 - **Panels show a DEMO badge** — expected: the host lacks that backend
   (docker/kubectl/pacman). Panels badged LIVE read real /proc, /sys,
   lsblk data.
 - **Fester panel says service unreachable** — start it:
-  `(cd mini-services/fester && bun run dev)`.
-- **AI Gateway tables are empty** — set `KLANKER_URL` +
-  `KLANKER_ADMIN_TOKEN` in `web/.env`, restart, or install the gateway
-  via `../klanker-gate/arch/INSTALL-ARCH.md`.
+  `npm run fester:build && npm run fester:start` (node). It runs real
+  builds: configure projects in /etc/sysdeck/fester.json.
 - **Edits not appearing** — dev recompiles on save (check dev.log);
   production needs `bun run build` again.
 
-## 8. Wiring the vendored services
+## 8. Wiring the vendored service
 
 - **Fester** — vendored at `mini-services/fester` (independent version
-  0.2.1, own package). Start it as in §2; the panel connects on its own.
-- **AI Gateway (klanker-gate)** — the `klanker-gate/` tree sits next to
-  this `web/` directory in the master tarball: the Frosty Deno LLM
-  gateway (Deno 2 + TypeScript, own version 0.9.0), with complete Arch
-  packaging under `arch/` (PKGBUILD, hardened systemd unit, run wrapper,
-  `INSTALL-ARCH.md` runbook). **Upstream credit:** klanker-gate is by
-  TykoDev — https://github.com/TykoDev/klanker-gate (Apache-2.0) — and
-  is not SysDeck code; it is vendored unmodified (SysDeck adds only
-  `arch/`), see `../klanker-gate/ATTRIBUTION.md` and `../THIRD_PARTY.md`.
-  Point the panel at a running gateway via `.env`:
-
-      KLANKER_URL=http://127.0.0.1:8080
-      KLANKER_ADMIN_TOKEN=<FROSTY_ADMIN_TOKEN>
-
-- **Local stack (ollama · llama.cpp · koboldcpp · LM Studio · SGLang ·
-  vLLM)** — the gateway is *not* SaaS-only: `ollama`/`lmstudio`/`sgl`
-  are native keyless provider types, and llama-server/KoboldCpp/vLLM
-  plug in via the generic `openai-compatible` type (base URL + optional
-  key). No API key is required anywhere. The AI Gateway panel ships a
-  **Local stack wiring** card that live-probes each backend's
-  `/v1/models` from the host and shows the env + admin-API recipes with
-  copy buttons. Env wiring:
-
-      OLLAMA_BASE_URL=http://127.0.0.1:11434/v1
-      OLLAMA_MODELS=qwen3:14b,llama3.1:8b,nomic-embed-text
-      LMSTUDIO_BASE_URL=http://127.0.0.1:1234/v1
-      OPENAI_COMPAT_BASE_URL=http://127.0.0.1:8081/v1
-
-  Env registers ONE openai-compatible account — to run llama.cpp AND
-  koboldcpp side by side, register each via the admin API
-  (`POST /api/providers`, then `refresh-models` auto-discovers the
-  catalog). Port note: llama-server defaults to :8080, the gateway's
-  own port — run it on 8081 or move the gateway. Full recipes:
-  QUICKSTART §10.1 in the bundle root.
+  0.3.0, own package). Start it as in §2; the panel connects on its own.
 
 ## 9. Layout
 
@@ -254,12 +230,12 @@ nginx equivalent:
 → power icon) and back on from the **Disabled (N)** section — hidden
 from navigation and the ⌘K palette while off, persisted in SQLite
 (`shell.disabled`), audited, and survives restarts. Overview is
-protected. Switched away from the AI Gateway to another stack? Turn it
-off in one click; its bridge commands stay available for scripts.
+protected. Not using a module? Turn it off in one click; its bridge
+commands stay available for scripts.
 
-`db/custom.db` is created by `bun run db:push` using `DATABASE_URL` from
+`db/sysdeck.db` is created by `bun run db:push` using `DATABASE_URL` from
 `.env`. The master tarball builder lives at `scripts/make-master-tarball.sh`
-in the canonical development tree. The cockpit edition (bundle root,
+in the full development tree. The cockpit edition (bundle root,
 `sudo make install`) remains available but is entirely optional; the two
 front ends share one module catalog (every module ships both a web bridge
 and a cockpit manifest). Since 0.3.0 the cockpit plugin pages wear this
@@ -269,8 +245,8 @@ Cockpit shell chrome to match (see ../QUICKSTART.md §12).
 
 ## 10. Security posture
 
-This is a **single-operator console**: the web app, the fester service and
-the AI Gateway panel assume the person at the machine is the operator. The
+This is a **single-operator console**: the web app and the fester service
+assume the person at the machine is the operator. The
 0.3.0 security audit shaped the shipped defaults around that contract:
 
 - **Loopback binding by default.** `bun run dev` starts Next.js on
@@ -305,13 +281,10 @@ the AI Gateway panel assume the person at the machine is the operator. The
   applies a per-IP rate limit, and returns generic errors (full detail
   goes to the server log, not the response).
 - **SQL is parameterized everywhere** (Prisma on the app, bound
-  parameters in fester's bun:sqlite); **no bridge command passes
+  parameters in fester's node:sqlite); **no bridge command passes
   client strings to a shell** — the one spawn helper uses fixed argv
   arrays; **no filesystem path is built from client input** — every
   path is a hardcoded constant.
-- **Secrets stay server-side.** `KLANKER_ADMIN_TOKEN` exists only in
-  `.env` and the `Authorization` header; it is never echoed to any
-  panel, response or log.
 - If you DO expose the console (reverse proxy, tailscale, etc.), put
   authentication in front of it first — the bridge can mutate system
   state (netsec bans, service ports, module toggles) and it trusts

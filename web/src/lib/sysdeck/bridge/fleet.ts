@@ -11,6 +11,7 @@
 //     walk. Remote cpu/mem stay null (honest) unless a node runs an
 //     agent the bridge can query.
 // The python bridge's `peers` command maps to `nodes` here.
+import { lanHostProblem } from '../lan'
 import os from 'os'
 import { readFileSync } from 'fs'
 import { db } from '@/lib/db'
@@ -113,7 +114,9 @@ async function cockpitPeers(): Promise<MachinePeer[]> {
 
 // ── real TCP reachability probe ──────────────────────────────────────
 
-function tcpProbe(host: string, port = 22, timeoutMs = 1200): Promise<{ reachable: boolean; latencyMs: number | null }> {
+async function tcpProbe(host: string, port = 22, timeoutMs = 1200): Promise<{ reachable: boolean; latencyMs: number | null }> {
+  // LAN only: a stored or cockpit-peer host outside the private ranges is never contacted
+  if (await lanHostProblem(host)) return { reachable: false, latencyMs: null }
   return new Promise((resolve) => {
     const t0 = Date.now()
     const sock = net.connect({ host, port })
@@ -276,6 +279,8 @@ export const commands = {
     const host = String(args.host ?? '').trim()
     if (!name || !host) return failE('name and host are required')
     if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(name)) return failE('invalid node name')
+    const lanProblem = await lanHostProblem(host)
+    if (lanProblem) return failE(`${lanProblem} — SysDeck manages LAN machines only`)
     const role = ['compute', 'storage', 'edge', 'control'].includes(String(args.role))
       ? String(args.role)
       : 'compute'

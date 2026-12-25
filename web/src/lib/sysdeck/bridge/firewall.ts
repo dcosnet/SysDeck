@@ -87,14 +87,14 @@ const TEMPLATES: Template[] = [
     id: 'vps-webserver',
     name: 'VPS Webserver',
     description:
-      'Service-aware firewall for VPS web servers. Auto-detects SSH, Caddy, Varnish, Forgejo and adapts rules accordingly. Varnish-on-80 + Caddy-HTTP-on-8080 (loopback) is the explicit default cache topology per v0.0.47. Aggressive SSH rate limiting when pubkey-only auth is detected.',
+      'Service-aware firewall for VPS web servers. Auto-detects SSH, Caddy, Varnish and a self-hosted git server, and adapts rules to them. Default cache topology: Varnish on :80, Caddy HTTP on loopback :8080. Aggressive SSH rate limiting when pubkey-only auth is detected.',
     backend: 'nftables',
     ports: [
       { port: 22, proto: 'tcp', dir: 'in', comment: 'SSH — rate-limited (aggressive when pubkey-only auth is detected)' },
       { port: 80, proto: 'tcp', dir: 'in', comment: 'Varnish cache front (public) — or Caddy HTTP direct when no Varnish' },
       { port: 443, proto: 'tcp', dir: 'in', comment: 'Caddy HTTPS (public)' },
       { port: 8080, proto: 'tcp', dir: 'loopback', comment: 'Caddy HTTP backend (loopback-only when Varnish fronts :80)' },
-      { port: 3000, proto: 'tcp', dir: 'in', comment: 'Forgejo (when detected)' },
+      { port: 3000, proto: 'tcp', dir: 'in', comment: 'git server (when detected)' },
     ],
     rules: [
       { chain: 'INPUT', action: 'accept', proto: 'tcp', comment: 'ct state established,related' },
@@ -300,6 +300,7 @@ const TEMPLATE_SCRIPT_ROOTS = [
   '/usr/share/sysdeck/firewall/templates',
   '/usr/local/share/sysdeck/firewall/templates',
   '/usr/lib/sysdeck/firewall/templates',
+  '/opt/sysdeck/firewall/templates', // OscillateOS spell
   `${process.cwd()}/../firewall/templates`, // dev tree
 ]
 

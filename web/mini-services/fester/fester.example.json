@@ -1,0 +1,39 @@
+{
+  "workdir": "/var/lib/fester",
+  "run_as": "fester",
+  "projects": [
+    {
+      "name": "hello",
+      "repo": "https://git.example.lan/hello.git",
+      "ref": "main",
+      "cache": true,
+      "targets": [
+        {
+          "name": "x86_64",
+          "arch": "x86_64",
+          "system": "make",
+          "steps": [
+            { "name": "configure", "command": "./configure --prefix=/usr" },
+            { "name": "compile", "command": "make -j\"$FESTER_JOBS\"" },
+            { "name": "test", "command": "make check" },
+            { "name": "package", "command": "make dist", "deps": ["compile", "test"] }
+          ],
+          "artifacts": ["hello", "hello-*.tar.gz"],
+          "timeout": 3600
+        },
+        {
+          "name": "aarch64",
+          "arch": "aarch64",
+          "system": "make",
+          "command": "make -j\"$FESTER_JOBS\"",
+          "nodes": ["build-arm"]
+        }
+      ]
+    },
+    {
+      "name": "local-tree",
+      "dir": "/usr/src/mytool",
+      "targets": [{ "name": "default", "command": "make" }]
+    }
+  ]
+}

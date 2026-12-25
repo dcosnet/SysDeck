@@ -1,21 +1,23 @@
 /**
- * Fester store — SQLite persistence (bun:sqlite).
+ * Fester store — SQLite persistence (node:sqlite).
  * Port of backend/storage/sqlite_db.py: builds / sessions / events /
  * node_states tables, WAL mode, serialized writes.
  */
 
-import { Database } from 'bun:sqlite'
+import { DatabaseSync as Database } from 'node:sqlite'
 import { join } from 'path'
 import type { FesterEvent } from './events'
 
-const DB_PATH = process.env.FESTER_DB_PATH ?? join(import.meta.dir, 'fester.db')
+import { festerConfig } from './config'
+
+const DB_PATH = process.env.FESTER_DB_PATH ?? join(festerConfig().workdir, 'fester.db')
 
 export class Store {
   private db: Database
   private writeLock: Promise<unknown> = Promise.resolve()
 
   constructor() {
-    this.db = new Database(DB_PATH, { create: true })
+    this.db = new Database(DB_PATH)
     this.db.exec('PRAGMA journal_mode = WAL;')
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS builds (
@@ -57,6 +59,12 @@ export class Store {
         updated_at REAL NOT NULL
       );
       CREATE INDEX IF NOT EXISTS idx_events_build ON events(build_id, id);
+      CREATE TABLE IF NOT EXISTS cas (
+        slot TEXT PRIMARY KEY,
+        key TEXT NOT NULL,
+        build_id TEXT NOT NULL,
+        ts REAL NOT NULL
+      );
     `)
     // additive migrations AFTER the base schema exists (fresh DB safe)
     this.migrate()
@@ -64,7 +72,7 @@ export class Store {
 
   /** Additive schema migrations (safe to re-run on every boot / hot reload). */
   private migrate() {
-    const cols = (this.db.query("PRAGMA table_info('builds')").all() as { name: string }[]).map((c) => c.name)
+    const cols = (this.db.prepare("PRAGMA table_info('builds')").all() as { name: string }[]).map((c) => c.name)
     if (!cols.includes('note')) this.db.exec('ALTER TABLE builds ADD COLUMN note TEXT')
     if (!cols.includes('meta')) this.db.exec('ALTER TABLE builds ADD COLUMN meta TEXT')
   }
@@ -74,10 +82,10 @@ export class Store {
    *  phantom in-flight build. Returns the builds that were fixed. */
   markStaleRunningFailed(): { build_id: string }[] {
     const stale = this.db
-      .query("SELECT build_id FROM builds WHERE state IN ('running','queued')")
+      .prepare("SELECT build_id FROM builds WHERE state IN ('running','queued')")
       .all() as { build_id: string }[]
     if (stale.length === 0) return []
-    const fix = this.db.query(
+    const fix = this.db.prepare(
       "UPDATE builds SET state = 'failed', note = 'service restarted', rc = 1 WHERE state IN ('running','queued')",
     )
     fix.run()
@@ -99,7 +107,7 @@ export class Store {
   ) {
     return this.write(() => {
       this.db
-        .query(
+        .prepare(
           'INSERT OR REPLACE INTO builds (build_id, project, targets, state, started_at, note, meta) VALUES (?,?,?,?,?,?,?)',
         )
         .run(
@@ -120,19 +128,19 @@ export class Store {
       if (keys.length === 0) return
       const sets = keys.map((k) => `${k} = ?`).join(', ')
       this.db
-        .query(`UPDATE builds SET ${sets} WHERE build_id = ?`)
-        .run(...keys.map((k) => fields[k] as string | number | null), buildId)
+        .prepare(`UPDATE builds SET ${sets} WHERE build_id = ?`)
+        .run(...keys.map((k) => (fields[k] ?? null) as string | number | null), buildId)
     })
   }
 
   getBuild(buildId: string) {
-    const row = this.db.query('SELECT * FROM builds WHERE build_id = ?').get(buildId) as Record<string, unknown> | null
+    const row = this.db.prepare('SELECT * FROM builds WHERE build_id = ?').get(buildId) as Record<string, unknown> | null
     return row ? withParsedMeta(row) : null
   }
 
   listBuilds(limit = 50) {
     return this.db
-      .query('SELECT * FROM builds ORDER BY started_at DESC LIMIT ?')
+      .prepare('SELECT * FROM builds ORDER BY started_at DESC LIMIT ?')
       .all(limit) as Record<string, unknown>[]
   }
 
@@ -140,7 +148,7 @@ export class Store {
     return this.write(() => {
       const { type, timestamp, ...payload } = event
       this.db
-        .query('INSERT INTO events (ts, build_id, type, payload) VALUES (?,?,?,?)')
+        .prepare('INSERT INTO events (ts, build_id, type, payload) VALUES (?,?,?,?)')
         .run(timestamp, event.build_id ?? null, type, JSON.stringify(payload))
     })
   }
@@ -149,12 +157,12 @@ export class Store {
     if (buildId) {
       return (
         this.db
-          .query('SELECT * FROM events WHERE build_id = ? ORDER BY id LIMIT ?')
+          .prepare('SELECT * FROM events WHERE build_id = ? ORDER BY id LIMIT ?')
           .all(buildId, limit) as Record<string, unknown>[]
       ).map(parseEventRow)
     }
     return (
-      this.db.query('SELECT * FROM events ORDER BY id DESC LIMIT ?').all(limit) as Record<string, unknown>[]
+      this.db.prepare('SELECT * FROM events ORDER BY id DESC LIMIT ?').all(limit) as Record<string, unknown>[]
     )
       .reverse()
       .map(parseEventRow)
@@ -165,30 +173,30 @@ export class Store {
     if (buildId) {
       return (
         this.db
-          .query('SELECT * FROM events WHERE build_id = ? AND id > ? ORDER BY id LIMIT ?')
+          .prepare('SELECT * FROM events WHERE build_id = ? AND id > ? ORDER BY id LIMIT ?')
           .all(buildId, after, limit) as Record<string, unknown>[]
       ).map(parseEventRow)
     }
     return (
-      this.db.query('SELECT * FROM events WHERE id > ? ORDER BY id LIMIT ?').all(after, limit) as Record<string, unknown>[]
+      this.db.prepare('SELECT * FROM events WHERE id > ? ORDER BY id LIMIT ?').all(after, limit) as Record<string, unknown>[]
     ).map(parseEventRow)
   }
 
   countEvents(buildId: string): number {
-    return (this.db.query('SELECT COUNT(*) AS c FROM events WHERE build_id = ?').get(buildId) as { c: number }).c
+    return (this.db.prepare('SELECT COUNT(*) AS c FROM events WHERE build_id = ?').get(buildId) as { c: number }).c
   }
 
   /** Journal cap: drop the k oldest events of a build. */
   trimEvents(buildId: string, k: number) {
     return this.write(() => {
       this.db
-        .query('DELETE FROM events WHERE id IN (SELECT id FROM events WHERE build_id = ? ORDER BY id ASC LIMIT ?)')
+        .prepare('DELETE FROM events WHERE id IN (SELECT id FROM events WHERE build_id = ? ORDER BY id ASC LIMIT ?)')
         .run(buildId, k)
     })
   }
 
   buildCount(): number {
-    return (this.db.query('SELECT COUNT(*) AS c FROM builds').get() as { c: number }).c
+    return (this.db.prepare('SELECT COUNT(*) AS c FROM builds').get() as { c: number }).c
   }
 
   // ── sessions (replay sessions, port of backend/session semantics) ─────
@@ -200,7 +208,7 @@ export class Store {
     const sessionId = `sess-${Math.floor(Date.now() / 1000).toString(36)}-${Math.random().toString(36).slice(2, 8)}`
     try {
       this.db
-        .query('INSERT INTO sessions (session_id, build_id, label, created_at) VALUES (?,?,?,?)')
+        .prepare('INSERT INTO sessions (session_id, build_id, label, created_at) VALUES (?,?,?,?)')
         .run(sessionId, buildId, label ?? null, opts.createdAt ?? Date.now() / 1000)
     } catch (err) {
       console.error('[fester:store] session insert failed', err)
@@ -211,7 +219,7 @@ export class Store {
   listSessions() {
     return (
       this.db
-        .query(
+        .prepare(
           `SELECT s.session_id, s.build_id, s.label, s.created_at,
                   b.project, b.state AS build_state, b.started_at, b.finished_at,
                   b.actions_total, b.actions_done, b.actions_failed, b.cache_hits,
@@ -225,7 +233,7 @@ export class Store {
 
   getSession(sessionId: string) {
     const row = this.db
-      .query(
+      .prepare(
         `SELECT s.session_id, s.build_id, s.label, s.created_at,
                 b.project, b.state AS build_state, b.started_at, b.finished_at,
                 b.actions_total, b.actions_done, b.actions_failed, b.cache_hits,
@@ -240,7 +248,7 @@ export class Store {
   // ── metrics aggregation (computed from history) ──────────────────
 
   buildStateCounts(): Record<string, number> {
-    const rows = this.db.query('SELECT state, COUNT(*) AS c FROM builds GROUP BY state').all() as {
+    const rows = this.db.prepare('SELECT state, COUNT(*) AS c FROM builds GROUP BY state').all() as {
       state: string
       c: number
     }[]
@@ -249,7 +257,7 @@ export class Store {
 
   buildActionSums(): { total: number; done: number; failed: number; cache_hits: number } {
     return this.db
-      .query(
+      .prepare(
         `SELECT COALESCE(SUM(actions_total),0) AS total, COALESCE(SUM(actions_done),0) AS done,
                 COALESCE(SUM(actions_failed),0) AS failed, COALESCE(SUM(cache_hits),0) AS cache_hits
          FROM builds`,
@@ -261,7 +269,7 @@ export class Store {
   nodeUtilization(): Map<string, number> {
     const counts = new Map<string, number>()
     let total = 0
-    const rows = this.db.query("SELECT payload FROM events WHERE type = 'task_update'").all() as {
+    const rows = this.db.prepare("SELECT payload FROM events WHERE type = 'task_update'").all() as {
       payload: string
     }[]
     for (const row of rows) {
@@ -292,7 +300,7 @@ export class Store {
   }) {
     return this.write(() => {
       this.db
-        .query(
+        .prepare(
           `INSERT INTO node_states (name, state, cpu_load, memory_load, temp, active_jobs, instability, score, updated_at)
            VALUES (?,?,?,?,?,?,?,?,?)
            ON CONFLICT(name) DO UPDATE SET
@@ -314,8 +322,27 @@ export class Store {
     })
   }
 
+  /** Step cache. slot = one step in one workspace (node, project, target,
+   *  step); key = sha256(command, source revision). A hit means the last
+   *  run of that step in that workspace succeeded with the same key, so its
+   *  outputs are still there. A failed or cancelled step clears its slot. */
+  casGet(slot: string): { key: string; build_id: string } | null {
+    const row = this.db.prepare('SELECT key, build_id FROM cas WHERE slot = ?').get(slot) as { key: string; build_id: string } | undefined
+    return row && row.key ? { key: row.key, build_id: row.build_id } : null
+  }
+
+  casPut(slot: string, key: string, buildId: string) {
+    return this.write(() => {
+      this.db.prepare('INSERT OR REPLACE INTO cas (slot, key, build_id, ts) VALUES (?,?,?,?)').run(slot, key, buildId, Date.now() / 1000)
+    })
+  }
+
+  casCount(): number {
+    return (this.db.prepare("SELECT COUNT(*) AS c FROM cas WHERE key != ''").get() as { c: number }).c
+  }
+
   listNodeStates() {
-    return this.db.query('SELECT * FROM node_states ORDER BY name').all() as Record<string, unknown>[]
+    return this.db.prepare('SELECT * FROM node_states ORDER BY name').all() as Record<string, unknown>[]
   }
 
   close() {

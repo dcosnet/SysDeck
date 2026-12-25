@@ -61,7 +61,7 @@ is in docs/SECURITY-HARDENING.md. New validators added in v0.0.37:
   - _validate_cron       5-field cron syntax (CVE-2023-53945 BrainyCP)
   - _validate_mysql_id   MySQL identifier (CVE-2026-58048 cPanel)
   - _sanitize_for_file   strips \r\n\0 (CVE-2026-41940 cPanel)
-  - _decode_then_validate  decode -> canonicalize -> validate
+  - _decode_then_validate  decode -> normalize -> validate
                         (CVE-2026-29205 cPanel cpdavd)
   - safe_tar_create      tar argument-injection defense using --null -T -
                         (CVE-2025-48702 aaPanel, IWX-CVE-2022-8384 InterWorx)
@@ -640,12 +640,12 @@ def _sanitize_for_file(value: str) -> str:
 
 
 def _decode_then_validate(encoded: str, validator_fn, *, allow_pct: bool = False) -> bool:
-    """URL-decode + canonicalize + validate a value.
+    """URL-decode + normalize + validate a value.
 
     CVE-2026-29205 (cPanel cpdavd) lesson: cPanel's regex validated
     the ENCODED URI form (where %2F satisfies [^/]+), then decoded it
     into a real / — enabling path traversal. The fix is to decode
-    FIRST, then canonicalize, then validate.
+    FIRST, then normalize, then validate.
 
     This helper:
       1. URL-decodes the input (urllib.parse.unquote).
@@ -764,7 +764,7 @@ def list_chains(output: str) -> list[str]:
 #   # Name: vps-webserver
 #   # Description: Service-aware firewall for VPS web servers
 #   # Distro: arch,debian
-#   # Services: ssh,caddy,varnish,forgejo
+#   # Services: ssh,caddy,varnish,git-server
 #
 # If the comment block is absent, we fall back to filename-stem and
 # a generic description. This makes it trivial for operators to drop
@@ -812,7 +812,7 @@ def _parse_template_metadata(path: Path) -> dict[str, Any]:
     # Auto-derive services from filename if not declared in header.
     if not meta["services"]:
         if "vps" in path.stem or "webserver" in path.stem:
-            meta["services"] = ["ssh", "caddy", "varnish", "forgejo"]
+            meta["services"] = ["ssh", "caddy", "varnish", "git-server"]
         elif "no-services" in path.stem:
             meta["services"] = ["ssh"]
     if not meta["description"]:
@@ -1772,7 +1772,7 @@ def cmd_security_hardening(_args: list[str]) -> dict[str, Any]:
                 "id": "B4.2",
                 "title": "Decode-then-validate (never validate-then-decode)",
                 "cve": "CVE-2026-29205 (cPanel cpdavd path traversal)",
-                "detail": "_decode_then_validate() URL-decodes FIRST, then canonicalizes via os.path.realpath, then validates. Rejects encoded path-traversal sequences (%2e, %2f, %5c, %00, %0a, %0d) as defense in depth.",
+                "detail": "_decode_then_validate() URL-decodes FIRST, then normalizes via os.path.realpath, then validates. Rejects encoded path-traversal sequences (%2e, %2f, %5c, %00, %0a, %0d) as defense in depth.",
             },
             {
                 "id": "B5.1",

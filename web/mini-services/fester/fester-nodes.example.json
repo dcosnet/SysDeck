@@ -1,0 +1,5 @@
+[
+  { "name": "localhost", "max_jobs": 2, "policy": "preferred" },
+  { "name": "build-1", "host": "192.168.1.50", "user": "fester", "max_jobs": 4 },
+  { "name": "build-arm", "host": "192.168.1.51", "user": "fester", "port": 22, "max_jobs": 1, "arch": "aarch64", "workdir": "fester-work" }
+]

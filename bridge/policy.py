@@ -690,7 +690,7 @@ def cmd_ns_show(args: list[str]) -> dict[str, Any]:
 # AppArmor via /sys/kernel/security/apparmor/. If the directory
 # doesn't exist, apparmor-status returns {available: false, reason:
 # "AppArmor not compiled into kernel"} and the panel renders an
-# install hint. aa-status is the canonical probe; aa-enforce and
+# install hint. aa-status is the standard probe; aa-enforce and
 # aa-complain switch profile modes.
 
 
@@ -1400,12 +1400,9 @@ def cmd_filecaps_remove(args: list[str]) -> dict[str, Any]:
 
 # ── Summary ──────────────────────────────────────────────────────────
 #
-# v0.0.33 refactor: the summary command previously hand-built the
-# per-concern dict with nested ifs. The dict now iterates over a
-# lookup table (LSM_PROBES) for the LSM family, and a static table
-# (NON_LSM_CONCERNS) for the non-LSM concerns (ACLs, cgroups, VLANs,
-# eBPF, namespaces). The lookup-table pattern means a new concern
-# is a one-line addition to a table, not a new code path.
+# The summary iterates two tables: LSM_PROBES for the LSM family and
+# NON_LSM_CONCERNS for ACLs, cgroups, VLANs, eBPF and namespaces. A new
+# concern is one table row, not a new code path.
 
 
 # Non-LSM concerns, expressed as a static table for the summary

@@ -29,7 +29,8 @@
  *   - PXE status comes from `systemctl is-active dnsmasq` + real
  *     filesystem probes of /srv/tftp/.
  *   - QCrows bundle list comes from real filesystem enumeration of
- *     /usr/share/sysdeck/kata/qcrows/.
+ *     /usr/share/qcrows/ (the production "enabled" view — activation
+ *     symlinks promoted from a dev pool are followed and flagged).
  *
  * When no sandboxes are running, the panel shows an EMPTY STATE
  * (not mock data). When kata-runtime is not installed, the panel
@@ -277,7 +278,7 @@ function renderQcrowsCard(qcrows) {
                 <div class="suite-card-body">
                     <p class="suite-muted">
                         No QCrows images found at
-                        <code>/usr/share/sysdeck/kata/qcrows/</code>.
+                        <code>/usr/share/qcrows/</code>.
                         This is the real empty state — not mock data.
                     </p>
                     <p class="suite-muted" style="margin-top:0.5rem;font-size:0.85rem">
@@ -289,8 +290,11 @@ function renderQcrowsCard(qcrows) {
                     <pre class="suite-mono" style="margin-top:0.5rem;background:#1a1a1a;padding:8px;border-radius:4px;font-size:0.8rem">qcrows-pack --rootfs rootfs.tar.gz --kernel vmlinuz --kernel-config .config \\
   --name alpine-3.20-kata -o alpine-3.20-kata.qcrows</pre>
                     <p class="suite-muted" style="margin-top:0.5rem;font-size:0.85rem">
-                        ai-lsc can export the active tool stack directly as a
-                        .qcrows image (Container Stacks → Export → QCrows).
+                        ai-lsc exports the active tool stack as a .qcrows image
+                        into its dev pool (<code>/mnt/AI/exports/qcrows/</code>),
+                        then promotes it here with an activation symlink
+                        (Container Stacks → Promote → Production) — the
+                        symlink IS the enablement.
                     </p>
                 </div>
             </div>
@@ -313,11 +317,17 @@ function renderQcrowsCard(qcrows) {
         const hyperCell = isQcrows && Array.isArray(q.hypervisors)
             ? q.hypervisors.join(', ')
             : '—';
+        // Activation symlinks promoted from a dev pool carry their
+        // source; broken ones (dev image deleted) say so.
+        const linkNote = q.error && q.linked
+            ? `⚠ ${q.error}`
+            : (q.linked && q.source ? `→ ${q.source}` : '');
         return `
             <tr>
                 <td>
                     <div class="suite-table-mono">${escapeHtml(displayName)}</div>
                     <div class="suite-muted" style="font-size:0.75rem">${escapeHtml(q.filename)}</div>
+                    ${linkNote ? `<div class="suite-muted" style="font-size:0.7rem">${escapeHtml(linkNote)}</div>` : ''}
                 </td>
                 <td class="suite-muted">${q.size_mb} MB</td>
                 <td class="suite-table-mono suite-muted">${escapeHtml(kernelCell)}</td>

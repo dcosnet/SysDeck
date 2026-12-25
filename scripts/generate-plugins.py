@@ -25,6 +25,9 @@ SHARED_DIR = ROOT / "shared"
 # Remote FS are first-class modules.
 # Each entry: (plugin_dir_name, label, order, has_bridge_helper, module_file_stem)
 MODULES = [
+    # OscillateOS security engine (oscillateos-security): same controls as the
+    # desktop Security window and the web console's Security panel.
+    ("sysdeck-security",   "Security",        19, True,  "security"),
     ("sysdeck-containers", "Containers & VMs",  20, True,  "containers"),
     ("sysdeck-firewall",   "Firewall",        21, True,  "firewall"),
     ("sysdeck-integrity",  "Integrity",       22, True,  "integrity"),
@@ -32,12 +35,7 @@ MODULES = [
     ("sysdeck-mesh",       "Service Mesh",    24, True,  "mesh"),
     ("sysdeck-vault",      "Vault",           25, True,  "vault"),
     ("sysdeck-fleet",      "Fleet",           26, True,  "fleet"),
-    # SysDeck Kata is its own sidebar entry (module naming:
-    # "kata containers should be called SysDeck Kata and moved out
-    # of the tools area"). The plugin hosts the pre-built
-    # cockpit-kata React app directly — no longer embedded as a tab
-    # inside sysdeck-containers. The standalone cockpit-kata sub-project
-    # remains consolidated into SysDeck.
+    # SysDeck Kata is its own sidebar entry, outside the tools area.
     ("sysdeck-kata",       "Kata",            27, False, "kata"),
     ("sysdeck-fester",     "Fester",          28, True, "fester"),
     ("sysdeck-firmware",   "Firmware",        29, True,  "firmware"),
@@ -66,6 +64,7 @@ MODULES = [
 ]
 
 KEYWORDS = {
+    "security":   ["security", "lsm", "lockdown", "hardening", "sysctl", "cowrie", "falco", "sshguard", "opensnitch", "firejail", "integrity", "usb", "devices", "openpax", "rsbac", "oscillateos"],
     "containers": ["containers", "podman", "docker", "oci", "images", "pods", "vm", "isolation"],
     "firewall":   ["firewall", "nftables", "iptables", "rules", "filter"],
     "integrity":  ["integrity", "lynis", "audit", "hardening", "trust"],

@@ -1,14 +1,19 @@
 /**
  * Fester REST API — mirrors the repo's route surface (backend/main.py + api/).
- * Bun-native Request/Response handlers. Only the routes the SysDeck Fester
- * sub-app needs; everything else 404s JSON.
+ * Web Request/Response handlers (index.ts adapts node:http). Only the
+ * routes the SysDeck Fester sub-app needs; everything else 404s JSON.
+ *
+ * Every route needs a signed-in session (index.ts). Starting or cancelling
+ * a build and changing the node policy need an ADMIN session: a build runs
+ * the configured commands as the build user.
  */
 
 import type { EventBus, FesterEvent } from './events'
 import type { Store } from './store'
 import type { NodeRegistry } from './nodes'
-import type { FesterEngine } from './engine'
-import { projectCatalog } from './engine'
+import { BuildError, type FesterEngine } from './engine'
+import { festerConfig } from './config'
+import { existsSync, openSync, readSync, fstatSync, closeSync } from 'fs'
 import { failureAutopsy, propagateFailure } from './autopsy'
 import { buildCauseGraph } from './cause'
 
@@ -19,15 +24,30 @@ export interface ApiCtx {
   store: Store
   nodes: NodeRegistry
   engine: FesterEngine
+  user: string | null
+  admin: boolean
 }
 
-interface PolicyEntry {
-  key: string
-  value: string
-  ts: number
+export const VERSION = '0.3.0'
+
+function adminOnly(ctx: ApiCtx): Response | null {
+  if (ctx.admin) return null
+  return Response.json({ ok: false, error: 'administrator login required (builds run commands on the build nodes)' }, { status: 403 })
 }
 
-const POLICY = new Map<string, PolicyEntry>()
+/** Last `max` bytes of a file. */
+function readTail(path: string, max: number): { text: string; truncated: boolean; size: number } {
+  const fd = openSync(path, 'r')
+  try {
+    const size = fstatSync(fd).size
+    const len = Math.min(size, max)
+    const buf = Buffer.alloc(len)
+    readSync(fd, buf, 0, len, size - len)
+    return { text: buf.toString('utf8'), truncated: size > max, size }
+  } finally {
+    closeSync(fd)
+  }
+}
 
 export async function handleApi(ctx: ApiCtx): Promise<Response> {
   const { req, url, store, nodes, engine } = ctx
@@ -37,31 +57,44 @@ export async function handleApi(ctx: ApiCtx): Promise<Response> {
   try {
     // ── health ─────────────────────────────────────────────
     if (path === '/api/health') {
-      return Response.json({ ok: true, service: 'fester', version: '0.2.1', clock: 'spawn-v2', nodes: nodes.names().length, uptime_s: process.uptime() })
+      const cfg = festerConfig()
+      return Response.json({
+        ok: true,
+        service: 'fester',
+        version: VERSION,
+        runtime: `node ${process.version}`,
+        nodes: nodes.names().length,
+        uptime_s: process.uptime(),
+        config: { path: cfg.path, loaded: cfg.loaded, problem: cfg.problem ?? null, projects: cfg.projects.length },
+        user: ctx.user,
+        admin: ctx.admin,
+      })
     }
 
     // ── builds ─────────────────────────────────────────────
     if (path === '/api/build' && method === 'POST') {
+      const denied = adminOnly(ctx)
+      if (denied) return denied
       const body = (await req.json().catch(() => ({}))) as {
         project?: string
         targets?: string[]
-        failAction?: string
         noCache?: boolean
         retries?: number
       }
-      if (!body.project || !Array.isArray(body.targets) || body.targets.length === 0) {
+      if (typeof body.project !== 'string' || !Array.isArray(body.targets) || body.targets.length === 0 || body.targets.some((t) => typeof t !== 'string')) {
         return Response.json({ ok: false, error: 'project and targets[] are required' }, { status: 400 })
       }
       const retries = body.retries ?? 0
       if (typeof retries !== 'number' || !Number.isInteger(retries) || retries < 0 || retries > 3) {
         return Response.json({ ok: false, error: 'retries must be an integer between 0 and 3' }, { status: 400 })
       }
-      const buildId = engine.startBuild(body.project, body.targets, {
-        failAction: body.failAction,
-        noCache: body.noCache,
-        retries,
-      })
-      return Response.json({ ok: true, build_id: buildId, retries })
+      try {
+        const buildId = engine.startBuild(body.project, body.targets, { noCache: body.noCache === true, retries, user: ctx.user ?? 'unknown' })
+        return Response.json({ ok: true, build_id: buildId, retries })
+      } catch (err) {
+        if (err instanceof BuildError) return Response.json({ ok: false, error: err.message }, { status: 400 })
+        throw err
+      }
     }
 
     if (path === '/api/builds') {
@@ -77,23 +110,39 @@ export async function handleApi(ctx: ApiCtx): Promise<Response> {
       return Response.json({ ok: true, build: live ?? record })
     }
 
+    const logMatch = path.match(/^\/api\/builds\/([^/]+)\/log$/)
+    if (logMatch) {
+      const buildId = decodeURIComponent(logMatch[1])
+      const action = url.searchParams.get('action') ?? ''
+      if (!/^[A-Za-z0-9._+-]+-[a-z0-9]+$/.test(buildId) || !action || action.length > 200) {
+        return Response.json({ ok: false, error: 'build id and ?action= are required' }, { status: 400 })
+      }
+      const file = engine.logPath(buildId, action)
+      if (!existsSync(file)) return Response.json({ ok: false, error: 'no log for that step (not run yet, or cached)' }, { status: 404 })
+      const t = readTail(file, 256 * 1024)
+      return Response.json({ ok: true, build_id: buildId, action, log: t.text, truncated: t.truncated, size: t.size })
+    }
+
     const cancelMatch = path.match(/^\/api\/builds\/([^/]+)\/cancel$/)
     if (cancelMatch && method === 'POST') {
+      const denied = adminOnly(ctx)
+      if (denied) return denied
       const okCancel = engine.cancelBuild(decodeURIComponent(cancelMatch[1]))
       return Response.json({ ok: okCancel, error: okCancel ? undefined : 'build not running' }, { status: okCancel ? 200 : 409 })
     }
 
     // ── projects / targets ─────────────────────────────────
     if (path === '/api/targets') {
-      return Response.json({ ok: true, projects: projectCatalog() })
+      const cfg = festerConfig()
+      return Response.json({ ok: true, projects: engine.catalog(), config: { path: cfg.path, loaded: cfg.loaded, problem: cfg.problem ?? null } })
     }
     if (path === '/api/targets/arches') {
       const arches = new Set<string>()
-      for (const p of projectCatalog()) for (const t of p.targets) arches.add(t.arch)
+      for (const p of engine.catalog()) for (const t of p.targets) if (t.arch) arches.add(t.arch)
       return Response.json({ ok: true, arches: [...arches] })
     }
     if (path === '/api/targets/runtimes') {
-      return Response.json({ ok: true, runtimes: ['host', 'lxc', 'podman', 'firecracker', 'libvirt', 'tmux'] })
+      return Response.json({ ok: true, runtimes: ['host', 'ssh'] })
     }
 
     // ── nodes ──────────────────────────────────────────────
@@ -102,20 +151,29 @@ export async function handleApi(ctx: ApiCtx): Promise<Response> {
     }
 
     // ── policy ─────────────────────────────────────────────
+    // node policy: key "node:<name>", value "preferred" | "avoid" | "" (clear)
     if (path === '/api/policy') {
-      return Response.json({ ok: true, policy: [...POLICY.values()] })
+      return Response.json({ ok: true, policy: engine.policyList() })
     }
     if (path === '/api/policy/set' && method === 'POST') {
+      const denied = adminOnly(ctx)
+      if (denied) return denied
       const body = (await req.json().catch(() => ({}))) as { key?: string; value?: string }
-      if (!body.key) return Response.json({ ok: false, error: 'key required' }, { status: 400 })
-      POLICY.set(body.key, { key: body.key, value: body.value ?? '', ts: Date.now() / 1000 })
-      ctx.bus.emit({ type: 'debug', timestamp: Date.now() / 1000, state: 'policy-set', meta: { key: body.key, value: body.value } })
+      const m = typeof body.key === 'string' ? body.key.match(/^node:([A-Za-z0-9._-]{1,64})$/) : null
+      const value = body.value ?? ''
+      if (!m || !['preferred', 'avoid', ''].includes(value)) {
+        return Response.json({ ok: false, error: 'key must be node:<name>, value preferred, avoid or empty' }, { status: 400 })
+      }
+      if (!engine.setPolicy(m[1], value || null)) return Response.json({ ok: false, error: `unknown node ${m[1]}` }, { status: 404 })
+      ctx.bus.emit({ type: 'debug', timestamp: Date.now() / 1000, state: 'policy-set', node: m[1], meta: { key: body.key, value, by: ctx.user } })
       return Response.json({ ok: true })
     }
     if (path === '/api/policy/clear' && method === 'POST') {
+      const denied = adminOnly(ctx)
+      if (denied) return denied
       const body = (await req.json().catch(() => ({}))) as { key?: string }
-      if (body.key) POLICY.delete(body.key)
-      else POLICY.clear()
+      const names = typeof body.key === 'string' ? [body.key.replace(/^node:/, '')] : nodes.names()
+      for (const n of names) engine.setPolicy(n, null)
       return Response.json({ ok: true })
     }
 
@@ -138,6 +196,7 @@ export async function handleApi(ctx: ApiCtx): Promise<Response> {
 
     // ── replay sessions (port of backend/api/replay.py intent) ──
     if (path === '/api/sessions' && method === 'POST') {
+      // a replay bookmark: any signed-in user
       const body = (await req.json().catch(() => ({}))) as { buildId?: string; label?: string }
       if (!body.buildId) return Response.json({ ok: false, error: 'buildId is required' }, { status: 400 })
       const buildId = body.buildId
@@ -250,8 +309,9 @@ export async function handleApi(ctx: ApiCtx): Promise<Response> {
         ok: true,
         storage: {
           backend: 'sqlite-wal',
-          cas: { entries: 'dynamic', shared_with: 'sorcery-go', reflink: 'unavailable' },
-          snapshots: 0,
+          workdir: festerConfig().workdir,
+          cas: { entries: store.casCount(), scope: 'per workspace: step skipped when it already succeeded for the same revision' },
+          logs: `${festerConfig().workdir}/logs`,
         },
       })
     }

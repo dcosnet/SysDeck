@@ -12,11 +12,10 @@
  *
  * Shows available tests, run controls, and results history.
  *
- * v0.1.4 SECURITY: raw sysbench output (result.raw — stdout+stderr,
- * includes echoed test names) and spawn error messages are untrusted
- * tool output; both previously landed in innerHTML unescaped (0.3.0
- * audit). Now escaped; the numeric fields are formatted to strings
- * before escaping too.
+ * Security: raw sysbench output (result.raw — stdout+stderr, includes
+ * echoed test names) and spawn error messages are untrusted tool output.
+ * Both are HTML-escaped before they reach innerHTML; numeric fields are
+ * formatted to strings and escaped too.
  */
 
 function escapeHtml(s) {

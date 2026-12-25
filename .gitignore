@@ -1,0 +1,11 @@
+# build products and runtime state (never part of a release)
+node_modules/
+web/.next/
+web/tsconfig.tsbuildinfo
+web/dev.log
+web/server.log
+web/db/*.db
+web/mini-services/fester/fester.db*
+__pycache__/
+*.pyc
+web/mini-services/fester/dist/
