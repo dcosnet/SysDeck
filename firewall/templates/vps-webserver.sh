@@ -89,35 +89,42 @@ has_cmd() {
     command -v "$1" &>/dev/null
 }
 
-# Detect a self-hosted git server (git server or Gitea: same app.ini format)
+# Detect a self-hosted git server that uses Gitea's app.ini format. The
+# server is found by its config: an app.ini with [server] and [database]
+# sections under /etc/<name>/ or /var/lib/<name>/custom/conf/, whose
+# <name> is also a running service or process.
 detect_git_server() {
     GITSRV_DETECTED="no"
     GITSRV_HTTP_PORT=""
     GITSRV_SSH_PORT=""
     GITSRV_SSH_ENABLED="no"
 
-    # service / process names of the supported git servers
-    local names=(forgejo gitea) name="" n
-    for n in "${names[@]}"; do
-        if svc_active "$n" || proc_running "$n"; then name="$n"; break; fi
+    local config_file="" name="" path dir
+    for path in /etc/*/app.ini /var/lib/*/custom/conf/app.ini; do
+        [[ -f "$path" ]] || continue
+        grep -qE '^[[:space:]]*\[server\]' "$path" 2>/dev/null || continue
+        grep -qE '^[[:space:]]*\[database\]' "$path" 2>/dev/null || continue
+        case "$path" in
+            /etc/*)     dir="${path#/etc/}" ;;
+            /var/lib/*) dir="${path#/var/lib/}" ;;
+        esac
+        dir="${dir%%/*}"
+        if svc_active "$dir" || proc_running "$dir"; then
+            name="$dir"
+            config_file="$path"
+            break
+        fi
     done
+    # a running gitea without a readable config still gets the default ports
+    if [[ -z "$name" ]] && { svc_active gitea || proc_running gitea; }; then
+        name="gitea"
+    fi
     if [[ -z "$name" ]]; then
         log_debug "git server not detected"
         return
     fi
     GITSRV_DETECTED="yes"
     log_debug "git server process detected: $name"
-
-    # first app.ini found wins: system config, then data-dir config, then home
-    local candidates=(
-        "/etc/${name}/app.ini"
-        "/var/lib/${name}/custom/conf/app.ini"
-        "${HOME}/${name}/conf/app.ini"
-    )
-    local config_file="" path
-    for path in "${candidates[@]}"; do
-        [[ -f "$path" ]] && { config_file="$path"; break; }
-    done
 
     if [[ -z "$config_file" ]]; then
         log_debug "git server config not found, using defaults"

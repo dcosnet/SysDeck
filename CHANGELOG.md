@@ -3,6 +3,17 @@
 Earlier releases are recorded in `QA.md`, `packaging/sysdeck.spec`
 (%changelog) and `packaging/debian/changelog`.
 
+## [0.4.9] — 2026-12-26
+
+### Changed
+- **Firewall `vps-webserver` template:** the git server is found by its
+  config: an `app.ini` with `[server]` and `[database]` sections under
+  `/etc/<name>/` or `/var/lib/<name>/custom/conf/`, where `<name>` is a
+  running service or process. A running `gitea` without a readable
+  config still gets the default ports (HTTP 3000, SSH 2222).
+- docs/SECURITY-HARDENING.md: the 2019 Webmin backdoor row names the
+  affected builds as the download-mirror builds.
+
 ## [0.4.8] — 2026-12-19
 
 ### Changed
@@ -16,7 +27,7 @@ Earlier releases are recorded in `QA.md`, `packaging/sysdeck.spec`
   new name. Rename an existing `db/custom.db` to `db/sysdeck.db` before
   starting 0.4.8 (the OscillateOS init script does this itself).
 - **Firewall `vps-webserver` template:** the git-server rule detects any
-  self-hosted git server with an `app.ini` (Forgejo, Gitea) and the
+  self-hosted git server with a Gitea-format `app.ini` and the
   service is named `git-server`. The SSH rule is added when SSH listens on
   a port other than 22.
 - Wording across code, docs and identifiers: the terms the project style

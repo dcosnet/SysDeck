@@ -1,3 +1,12 @@
+sysdeck (0.4.9-1) unstable; urgency=medium
+
+  * vps-webserver firewall template: the git server is found by its
+    Gitea-format app.ini (/etc/<name>/ or /var/lib/<name>/custom/conf/)
+    and a running service or process of that name.
+  * Documentation wording.
+
+ -- Jeremy Anderson <info@dcos.net>  Sat, 26 Dec 2026 12:00:00 -0500
+
 sysdeck (0.4.8-1) unstable; urgency=medium
 
   * Fester WebSocket on the fixed path /fester/ws (gateway, Caddyfile,
