@@ -1,3 +1,12 @@
+sysdeck (0.5.0-1) unstable; urgency=medium
+
+  * Web edition: unused dependencies react-server-dom-turbopack and sharp
+    removed; effect and deepmerge-ts (used by the prisma command) pinned to
+    fixed versions; minimum next 16.5.3 and react 19.3.1.
+  * npm audit reports no known vulnerabilities.
+
+ -- Jeremy Anderson <info@dcos.net>  Tue, 29 Dec 2026 12:00:00 -0500
+
 sysdeck (0.4.9-1) unstable; urgency=medium
 
   * vps-webserver firewall template: the git server is found by its

@@ -20,7 +20,7 @@ import os
 import subprocess
 from typing import Literal
 
-__version__ = "0.4.9"
+__version__ = "0.5.0"
 __author__ = "Jeremy Anderson"
 __url__ = "https://dcos.net"
 

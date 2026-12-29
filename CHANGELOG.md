@@ -3,6 +3,23 @@
 Earlier releases are recorded in `QA.md`, `packaging/sysdeck.spec`
 (%changelog) and `packaging/debian/changelog`.
 
+## [0.5.0] — 2026-12-29
+
+### Security
+- **Web edition dependencies:** `npm audit` reports no known
+  vulnerabilities. The console was not exposed to the React Server
+  Components code-execution bugs (CVE-2025-55182, CVE-2026-126187): 0.4.9
+  already locked Next.js 16.5.3, which has both fixes.
+- `react-server-dom-turbopack` 19.2.3 and `sharp` 0.34 are removed. Nothing
+  in the console used them; Next.js carries its own copies, including
+  `sharp` 0.35.6.
+- `effect` and `deepmerge-ts`, used only by the `prisma` command, are pinned
+  to fixed versions through `overrides`.
+
+### Changed
+- Minimum versions are Next.js 16.5.3 and React 19.3.1, so an install
+  without the lockfile also gets the fixed releases.
+
 ## [0.4.9] — 2026-12-26
 
 ### Changed

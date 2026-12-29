@@ -12,8 +12,8 @@ Two five-minute paths, standalone first: run the web console with no Cockpit on 
 The master tarball ships the **SysDeck web console** at `web/` — a standalone server-management console that signs you in with your Unix account (PAM, the same mechanism Cockpit uses), reads real host state through 31 bridge modules (`/proc`, `/sys`, lsblk, systemctl, the real package manager...), detects and loads every installed Cockpit module into its own navigation, and carries **Fester pre-integrated** (vendored at `web/mini-services/fester`, independent version 0.2.1). Every module in this console can equally be loaded inside Cockpit itself.
 
 ```bash
-tar xjf sysdeck-0.4.9-master.tar.bz2
-cd sysdeck-0.4.9-master
+tar xjf sysdeck-0.5.0-master.tar.bz2
+cd sysdeck-0.5.0-master
 make web-dev        # bun install + db:push + fester (:3010) + web console (:3000)
 ```
 
@@ -155,7 +155,7 @@ Open **SysDeck Databases**. The panel auto-detects 32+ engines across SQL (Postg
 ## 7. Build from source
 
 ```bash
-cd sysdeck-0.4.9-master
+cd sysdeck-0.5.0-master
 make check         # 7 build-time guards + 267 parser unit tests
 make dist          # builds the cockpit tarball
 make distcheck     # extracts + runs make check inside the tarball tree
@@ -354,8 +354,8 @@ The web console needs **nothing from sections 4–6** — no cockpit, no Python
 bridge, no systemd, no root. One Bun runtime serves the whole console:
 
 ```bash
-tar xjf sysdeck-0.4.9-master.tar.bz2
-cd sysdeck-0.4.9-master
+tar xjf sysdeck-0.5.0-master.tar.bz2
+cd sysdeck-0.5.0-master
 make web-dev          # bun install + db:push + fester + next dev :3000
 ```
 

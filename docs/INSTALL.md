@@ -44,8 +44,8 @@ Recommended backend tools (each module fails closed when its backend is absent, 
 Best for hosts without Cockpit — or anywhere you want the console to be the whole deployment.
 
 ```bash
-tar xjf sysdeck-0.4.9-master.tar.bz2
-cd sysdeck-0.4.9-master
+tar xjf sysdeck-0.5.0-master.tar.bz2
+cd sysdeck-0.5.0-master
 make web-dev        # bun install + db:push + fester (:3010) + web console (:3000)
 ```
 
@@ -60,8 +60,8 @@ Nothing this path installs touches the system: one process, a bundled SQLite sto
 Best for operators who want a single-command install from source.
 
 ```bash
-tar xjf sysdeck-0.4.9-master.tar.bz2
-cd sysdeck-0.4.9-master
+tar xjf sysdeck-0.5.0-master.tar.bz2
+cd sysdeck-0.5.0-master
 sudo make install
 sudo systemctl restart cockpit.socket
 ```
@@ -116,8 +116,8 @@ On **Arch Linux**, use `packaging/PKGBUILD`; on **Debian/Ubuntu**, use `packagin
 Best for Python-shop environments that prefer pip over RPM.
 
 ```bash
-tar xjf sysdeck-0.4.9-master.tar.bz2
-cd sysdeck-0.4.9-master
+tar xjf sysdeck-0.5.0-master.tar.bz2
+cd sysdeck-0.5.0-master
 sudo pip3 install packaging/
 sudo systemctl restart cockpit.socket
 ```
@@ -142,8 +142,8 @@ Note: pip's `data_files` are not tracked for uninstall on all platforms. The qui
 Best for building container images or kickstart-installed systems where you want to stage files into a directory and then copy them into the image.
 
 ```bash
-tar xjf sysdeck-0.4.9-master.tar.bz2
-cd sysdeck-0.4.9-master
+tar xjf sysdeck-0.5.0-master.tar.bz2
+cd sysdeck-0.5.0-master
 make install DESTDIR=/tmp/overlay
 # /tmp/overlay now contains:
 #   /tmp/overlay/usr/share/cockpit/sysdeck-*/

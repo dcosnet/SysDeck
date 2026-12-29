@@ -7,7 +7,7 @@
 #       Debian/Ubuntu users: see packaging/debian/
 
 Name:           sysdeck
-Version:        0.4.9
+Version:        0.5.0
 Release:        1%{?dist}
 Summary:        Unified operations surface for Linux infrastructure
 
@@ -92,6 +92,10 @@ if [ $1 -eq 0 ]; then
 fi
 
 %changelog
+* Tue Dec 29 2026 Jeremy Anderson <info@dcos.net> - 0.5.0-1
+- v0.5.0: web edition dependency security release; unused packages removed,
+  npm audit reports no known vulnerabilities.
+
 * Sat Dec 26 2026 Jeremy Anderson <info@dcos.net> - 0.4.9-1
 - v0.4.9: the vps-webserver template finds a git server by its app.ini;
   documentation wording.

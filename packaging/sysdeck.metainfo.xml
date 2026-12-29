@@ -132,6 +132,11 @@
   </keywords>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="0.5.0" date="2026-12-29">
+      <description>
+        <p>v0.5.0: dependency security release for the web edition. Unused packages are removed, and npm audit reports no known vulnerabilities.</p>
+      </description>
+    </release>
     <release version="0.4.9" date="2026-12-26">
       <description>
         <p>v0.4.9: the vps-webserver firewall template finds a self-hosted git server by its app.ini; documentation wording.</p>
