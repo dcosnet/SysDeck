@@ -36,7 +36,7 @@ export const MODULES: ModuleMeta[] = [
 
   // ── build ───────────────────────────────────────────────
   { id: 'fester', name: 'Fester', group: 'build', order: 28, description: 'Distributed DAG build orchestration — its own dedicated service with live event stream, replay, autopsy and debugger.', interactive: true, status: 'live' },
-  { id: 'builder', name: 'Image Builder', group: 'build', order: 30, description: 'mkosi / vmdb2 / archiso / live-build profile management with package lists, build runs and artifacts.', interactive: true, status: 'live' },
+  { id: 'builder', name: 'Image Builder', group: 'build', order: 30, description: 'Source Mage / mkosi / vmdb2 / archiso / live-build profile management with package lists, build runs and artifacts.', interactive: true, status: 'live' },
   { id: 'mining', name: 'Mining', group: 'build', order: 31, description: 'Rig fleet, per-GPU hashrate and thermal watch — live XMRig API + nvidia-smi.', status: 'live' },
 
   // ── media ───────────────────────────────────────────────
@@ -72,4 +72,4 @@ export function modulesByGroup(): { group: string; modules: ModuleMeta[] }[] {
     .filter((g) => g.modules.length > 0)
 }
 
-export const SYSDECK_VERSION = '0.5.0'
+export const SYSDECK_VERSION = '0.5.1'

@@ -1,7 +1,7 @@
 # SysDeck
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-0.5.0-orange.svg)](#)
+[![Version](https://img.shields.io/badge/version-0.5.1-orange.svg)](#)
 [![Next.js](https://img.shields.io/badge/Next.js-16-black.svg)](https://nextjs.org)
 [![Runtime](https://img.shields.io/badge/runtime-Bun-f9f1e0.svg)](https://bun.sh)
 [![Python](https://img.shields.io/badge/python-3.9%2B-3776AB.svg)](#)
@@ -10,7 +10,7 @@
 **A standalone Linux operations console — Unix-account login, real host state, no fabricated data. Cockpit is optional: the same module catalog loads there too.**
 
 Author: **Jeremy Anderson** · <info@dcos.net> · <https://dcos.net> · [github.com/dcosnet/SysDeck](https://github.com/dcosnet/SysDeck)
-Version: **0.5.0** · License: **MIT**
+Version: **0.5.1** · License: **MIT**
 
 ![SysDeck — the standalone console, Overview panel](docs/screenshots/overview.png)
 
@@ -50,7 +50,7 @@ The same module catalog also ships as a **Cockpit plugin suite** — 27 standalo
 |-------|----------|----------|
 | **Standalone web console** (default) | Run the whole console in the browser — no Cockpit on the host at all | `web/` · one process on `:3000` |
 | **Cockpit plugin suite** (optional) | Drop the same 28 domain modules into an existing Cockpit install | `/usr/share/cockpit/sysdeck-*/` · `https://<host>:9090` |
-| **Master tarball** | Both shapes + vendored services in one bundle | `sysdeck-0.5.0-master.tar.bz2` (`make master`) |
+| **Master tarball** | Both shapes + vendored services in one bundle | `sysdeck-0.5.1-master.tar.bz2` (`make master`) |
 
 The parity rule runs both directions. Every domain module in the console has a counterpart plugin in `plugins/sysdeck-*/`, and the packages module, for instance, runs the same ten-manager step-down (pacman, emerge, lunar, sorcery, xbps, apk, zypper, dnf/yum, apt) with the same parsers and fixture tests on both sides. The console additionally detects every *installed* cockpit module on the host — distro modules like cockpit-machines and cockpit-podman, addons, anything with a `menu` entry in its manifest — and loads each into its own sidebar. Install a cockpit module on the box, and it shows up in the console; no cockpit login required to browse it.
 
@@ -164,7 +164,7 @@ Every spawn uses the array form with an allowlisted command set — no `eval`, n
 | Panel | What it reads / does |
 |-------|----------------------|
 | Fester | Distributed DAG builds via the vendored :3010 service — live event stream, replay, autopsy, causal graph, step debugger |
-| Image Builder | mkosi / vmdb2 / archiso / live-build profile management, package lists, build runs, artifacts |
+| Image Builder | Source Mage (the distribution's own ISO builder) / mkosi / vmdb2 / archiso / live-build profile management, package lists, build runs, artifacts |
 | Mining | Rig fleet, per-GPU hashrate and thermal watch — live XMRig API + nvidia-smi |
 
 ### Media
@@ -183,6 +183,27 @@ Every spawn uses the array form with an allowlisted command set — no `eval`, n
 | Cockpit Modules *(console)* | Every cockpit module detected on the host — manifest identity, shipped files, live backend presence probes, jump to the native panel covering the domain |
 
 Each domain module fails closed when its backend tool is absent — the panel shows an install hint instead of crashing.
+
+### Source Mage images
+
+The `sourcemage` backend runs the distribution's own ISO builder. Each target
+in `/etc/sysdeck/builder.json` has these keys:
+
+| Key | Meaning |
+|---|---|
+| `name` | Shown in the Image Builder |
+| `command` | Program and arguments, as a list; no shell is involved |
+| `env`, `cwd` | Extra environment and working folder (optional) |
+| `root` | The installed system the image is made from; used to check the spell list |
+| `output` | Folders in which the finished image appears |
+| `timeoutHours` | Longest run, 12 by default, at most 72 |
+
+The file must belong to root and be writable by root only. A profile with
+spells passes them to the command as a file (`SPELLS_FILE`, one per line) with
+the profile's name (`IMAGE_NAME`); a profile without spells sets neither, and
+the whole root becomes the image. A build that ends without a new image counts
+as failed. Building needs an administrator login: root, or an account in
+`wheel`, `sudo`, `adm`, `administrator` or `root`.
 
 ## The auth model
 
@@ -213,8 +234,8 @@ Live rows where the backend exists, honest empties where it does not — both fr
 ### Standalone console (default — no Cockpit required)
 
 ```bash
-tar xjf sysdeck-0.5.0-master.tar.bz2
-cd sysdeck-0.5.0-master
+tar xjf sysdeck-0.5.1-master.tar.bz2
+cd sysdeck-0.5.1-master
 make web-dev        # bun install + db:push + fester (:3010) + next dev (:3000)
 ```
 
@@ -223,7 +244,7 @@ Open `http://localhost:3000` and sign in with a Unix account. Prerequisites: Bun
 ### Cockpit plugin suite (optional)
 
 ```bash
-cd sysdeck-0.5.0-master
+cd sysdeck-0.5.1-master
 sudo make install
 sudo systemctl restart cockpit.socket
 # open https://<host>:9090 → 28 "SysDeck <Name>" entries appear in the sidebar
@@ -242,6 +263,8 @@ Key environment variables (web console — full reference in `web/README.md` §5
 | `SYSDECK_SECURITY_ENGINE` | `/usr/sbin/oscillateos-security` | The security engine the Security panel drives |
 | `FESTER_CONFIG` | `/etc/sysdeck/fester.json` | Fester projects and targets (the only source of build commands); see `web/mini-services/fester/README.md` |
 | `FESTER_NODES` | `/etc/sysdeck/fester-nodes.json` | Fester build nodes reached over ssh: JSON array of `{name, host, user, max_jobs, …}`; hosts must be LAN IP addresses |
+| `SYSDECK_BUILDER_CONFIG` | `/etc/sysdeck/builder.json` | Source Mage image targets (the only source of their build commands); must belong to root, example: `web/builder.example.json` |
+| `SYSDECK_BUILD_DIR` | `/var/tmp/sysdeck-build` | Work folders and logs of image builds |
 | `SYSDECK_AUTH_MODE` | `pam` | `pam` (host PAM only) · `pam+local` (PAM first, scrypt fallback) · `local` (console accounts) |
 | `SYSDECK_PAM_SERVICE` | `sysdeck` | PAM service name; falls back to the `login` stack when `/etc/pam.d/sysdeck` is absent |
 | `SYSDECK_MUTATIONS` | `admin` | Mutating bridge commands require an admin session; `any` restores the single-operator posture |

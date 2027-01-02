@@ -132,6 +132,11 @@
   </keywords>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="0.5.1" date="2027-01-01">
+      <description>
+        <p>v0.5.1: the image builder makes Source Mage images and runs builds in the background.</p>
+      </description>
+    </release>
     <release version="0.5.0" date="2026-12-29">
       <description>
         <p>v0.5.0: dependency security release for the web edition. Unused packages are removed, and npm audit reports no known vulnerabilities.</p>

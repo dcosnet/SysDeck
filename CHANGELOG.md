@@ -3,6 +3,37 @@
 Earlier releases are recorded in `QA.md`, `packaging/sysdeck.spec`
 (%changelog) and `packaging/debian/changelog`.
 
+## [0.5.1] — 2027-01-01
+
+### Added
+- **Image builder: `sourcemage` backend.** It runs the distribution's own ISO
+  builder. Targets come from `/etc/sysdeck/builder.json`, which must belong to
+  root (example: `web/builder.example.json`); the console starts a target by
+  name and never accepts a command. A profile's spells are passed to the
+  builder as a list (`SPELLS_FILE`, `IMAGE_NAME`); a profile without spells
+  images the whole root. A spell the root does not have is named before the
+  build starts.
+- Package import reads Sorcery's installed spells.
+- The Builds tab shows the log, also while a build runs.
+- `web/tests/builder-e2e.mjs` tests the builder against the built console.
+
+### Changed
+- Builds run in the background. Cancelling stops everything the build
+  started. One image build runs at a time.
+- Limits: 12 hours per build (was 10 minutes; per target `timeoutHours`),
+  5,000 packages per profile (was 300), image sizes above 2 GiB.
+- Work folders are in `/var/tmp/sysdeck-build` (`SYSDECK_BUILD_DIR`), private
+  to the console's account, instead of `/tmp`.
+- Deleting an image that a Source Mage target published removes its record
+  only.
+- **The database of older versions does not fit:** remove
+  `/var/lib/sysdeck/sysdeck.db` before the first start. It holds the console's
+  settings, build history and audit log.
+
+### Fixed
+- A refused request shows the server's reason, for example that an
+  administrator login is needed, instead of only "HTTP 403".
+
 ## [0.5.0] — 2026-12-29
 
 ### Security

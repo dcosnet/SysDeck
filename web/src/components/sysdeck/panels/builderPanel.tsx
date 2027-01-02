@@ -77,9 +77,10 @@ interface SdBuild {
   profile: string
   backend: string
   state: 'queued' | 'running' | 'succeeded' | 'failed'
-  rc: number
-  durationMs: number
+  rc: number | null
+  durationMs: number | null
   log: string
+  logFile?: string
   startedAt: string
   finishedAt: string | null
   artifacts: SdArtifact[]
@@ -88,6 +89,7 @@ interface SdBuild {
 // ── helpers ──────────────────────────────────────────────────────────
 
 const BACKEND_CLS: Record<string, string> = {
+  sourcemage: 'border-orange-500/30 bg-orange-500/15 text-orange-400',
   mkosi: 'border-teal-500/30 bg-teal-500/15 text-teal-400',
   vmdb2: 'border-sky-500/30 bg-sky-500/15 text-sky-400',
   archiso: 'border-violet-500/30 bg-violet-500/15 text-violet-300',
@@ -112,9 +114,10 @@ function fmtBytes(b: number): string {
   return `${(b / 1024).toFixed(0)} KB`
 }
 
-function fmtDuration(ms: number): string {
-  if (ms <= 0) return '—'
+function fmtDuration(ms: number | null): string {
+  if (!ms || ms <= 0) return '—'
   if (ms < 1000) return `${ms} ms`
+  if (ms >= 60_000) return `${Math.floor(ms / 60_000)} min ${Math.round((ms % 60_000) / 1000)} s`
   return `${(ms / 1000).toFixed(1)} s`
 }
 
@@ -125,7 +128,7 @@ function fmtDate(iso: string): string {
 // ── panel ────────────────────────────────────────────────────────────
 
 export default function BuilderPanel() {
-  const summary = useBridgeQuery<{ profiles: number; builds: number; backendsInstalled: string[] }>('builder', 'summary')
+  const summary = useBridgeQuery<{ profiles: number; builds: number; backendsInstalled: string[]; sourcemageTargets?: string[]; sourcemageProblem?: string | null }>('builder', 'summary')
   const profiles = useBridgeQuery<{ profiles: SdProfile[]; count: number }>('builder', 'profiles')
   const action = useBridgeAction()
 
@@ -135,7 +138,8 @@ export default function BuilderPanel() {
 
   // create form
   const [newName, setNewName] = useState('')
-  const [newBackend, setNewBackend] = useState('mkosi')
+  const [newBackend, setNewBackend] = useState('sourcemage')
+  const [newTarget, setNewTarget] = useState('')
   const [newPackages, setNewPackages] = useState('')
   const [creating, setCreating] = useState(false)
 
@@ -155,6 +159,7 @@ export default function BuilderPanel() {
   // artifact dialog
   const [artifactRecord, setArtifactRecord] = useState<SdArtifact | null>(null)
   const [artifactProfile, setArtifactProfile] = useState('myarch')
+  const [logBuild, setLogBuild] = useState<string | null>(null)
   const [clearTarget, setClearTarget] = useState<string | null>(null)
 
   const buildsActive = useMemo(() => {
@@ -176,13 +181,13 @@ export default function BuilderPanel() {
     try {
       const res = await action('builder', 'build', { profile: p.name })
       if (res.ok) {
-        const d = res.data as { buildId?: string; state?: string; build?: SdBuild }
+        const d = res.data as { buildId?: string }
         toast.success(`build started: ${p.name}`, {
-          description: `${d.buildId ?? ''} → ${d.state ?? 'succeeded'} in ${fmtDuration(d.build?.durationMs ?? 0)} — see the Builds tab`,
+          description: `${d.buildId ?? ''} runs in the background — see the Builds tab`,
         })
         setTab('builds')
       } else {
-        toast.error(`build ${p.name} failed`, { description: res.error, duration: 8000 })
+        toast.error(`build ${p.name} not started`, { description: res.error, duration: 8000 })
       }
     } finally {
       setBusyName(null)
@@ -196,9 +201,9 @@ export default function BuilderPanel() {
     try {
       const res = await action('builder', 'importHostPackages', { profile: p.name, mode: importMode })
       if (res.ok) {
-        const d = res.data as { count?: number }
-        toast.success(`${d.count ?? 0} packages imported from dpkg`, {
-          description: `${p.name} (${importMode}) — REAL dpkg-query read, capped at 300 stored names`,
+        const d = res.data as { count?: number; source?: string }
+        toast.success(`${d.count ?? 0} packages imported from ${d.source ?? 'the host'}`, {
+          description: `${p.name} (${importMode})`,
         })
         setImportTarget(null)
       } else {
@@ -244,6 +249,7 @@ export default function BuilderPanel() {
       const res = await action('builder', 'create', {
         name,
         backend: newBackend,
+        target: newBackend === 'sourcemage' ? smTarget : undefined,
         packages: pkgs,
       })
       if (res.ok) {
@@ -285,7 +291,7 @@ export default function BuilderPanel() {
     const res = await action('builder', 'cancel', { buildId })
     if (res.ok) {
       toast.warning(`cancelled ${buildId}`, {
-        description: `state → failed (rc 130) — the schema has no 'cancelled' state, artifacts dropped`,
+        description: `the build is being stopped; its state becomes failed (rc 130)`,
       })
     } else {
       toast.error(`cancel refused`, { description: res.error, duration: 8000 })
@@ -313,10 +319,13 @@ export default function BuilderPanel() {
     }
   }
 
+  const smTargets = summary.data?.data?.sourcemageTargets ?? []
+  const smTarget = smTargets.includes(newTarget) ? newTarget : (smTargets[0] ?? '')
+
   if (summary.isLoading || profiles.isLoading) {
     return (
       <div>
-        <PanelHeader title="Builder" subtitle="image-builder workbench — mkosi · vmdb2 · archiso · live-build" source="hybrid" />
+        <PanelHeader title="Builder" subtitle="image-builder workbench — sourcemage · mkosi · vmdb2 · archiso · live-build" source="hybrid" />
         <PanelSkeleton />
       </div>
     )
@@ -325,7 +334,7 @@ export default function BuilderPanel() {
   if (!summary.data?.ok || !summary.data.data) {
     return (
       <div>
-        <PanelHeader title="Builder" subtitle="image-builder workbench — mkosi · vmdb2 · archiso · live-build" source="hybrid" />
+        <PanelHeader title="Builder" subtitle="image-builder workbench — sourcemage · mkosi · vmdb2 · archiso · live-build" source="hybrid" />
         <ErrorCard error={summary.data?.error ?? 'builder.summary failed'} />
       </div>
     )
@@ -334,13 +343,14 @@ export default function BuilderPanel() {
   const s = summary.data.data
   const profileRows = profiles.data?.data?.profiles ?? []
   const buildRows = builds.data?.data?.builds ?? []
+  const shownLog = buildRows.find((b) => b.buildId === logBuild) ?? null
   const artifactRows = artifacts.data?.data?.artifacts ?? []
 
   return (
     <div>
       <PanelHeader
         title="Builder"
-        subtitle="image-builder workbench — profiles · builds · artifacts · dpkg import is REAL"
+        subtitle="image-builder workbench — profiles · builds · artifacts · package import is REAL"
         source="hybrid"
       />
 
@@ -389,19 +399,39 @@ export default function BuilderPanel() {
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      {['mkosi', 'vmdb2', 'archiso', 'live-build'].map((b) => (
+                      {['sourcemage', 'mkosi', 'vmdb2', 'archiso', 'live-build'].map((b) => (
                         <SelectItem key={b} value={b} className="font-mono text-xs">{b}</SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
                 </div>
-                <Button size="sm" onClick={() => void doCreate()} disabled={creating || !newName.trim()} className="gap-1.5 font-mono text-xs">
+                {newBackend === 'sourcemage' && smTargets.length > 0 ? (
+                  <div className="space-y-1.5">
+                    <Label className="text-xs">image target</Label>
+                    <Select value={smTarget} onValueChange={setNewTarget}>
+                      <SelectTrigger className="w-56 font-mono text-xs" aria-label="image target">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {smTargets.map((t) => (
+                          <SelectItem key={t} value={t} className="font-mono text-xs">{t}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                ) : null}
+                <Button size="sm" onClick={() => void doCreate()} disabled={creating || !newName.trim() || (newBackend === 'sourcemage' && !smTarget)} className="gap-1.5 font-mono text-xs">
                   <PackagePlus className="h-3.5 w-3.5" aria-hidden />
                   {creating ? 'creating…' : 'create profile'}
                 </Button>
               </div>
+              {newBackend === 'sourcemage' && s.sourcemageProblem ? (
+                <p className="text-xs text-amber-500">{s.sourcemageProblem}</p>
+              ) : null}
               <div className="space-y-1.5">
-                <Label htmlFor="sd-pkgs" className="text-xs">packages (one per line)</Label>
+                <Label htmlFor="sd-pkgs" className="text-xs">
+                  {newBackend === 'sourcemage' ? 'spells (one per line) — empty: the whole root, as it is' : 'packages (one per line)'}
+                </Label>
                 <Textarea
                   id="sd-pkgs"
                   value={newPackages}
@@ -522,7 +552,7 @@ export default function BuilderPanel() {
                     <StateBadge state={b.state} />
                   </TableCell>
                   <TableCell className="text-right font-mono text-xs tabular-nums">
-                    <span className={b.rc === 0 ? 'text-emerald-400' : b.rc === 130 ? 'text-amber-500' : 'text-red-400'}>{b.rc}</span>
+                    <span className={b.rc === 0 ? 'text-emerald-400' : b.rc === 130 || b.rc === null ? 'text-amber-500' : 'text-red-400'}>{b.rc ?? '—'}</span>
                   </TableCell>
                   <TableCell className="text-right font-mono text-xs tabular-nums">{fmtDuration(b.durationMs)}</TableCell>
                   <TableCell className="text-right font-mono text-xs tabular-nums">{b.artifacts.length}</TableCell>
@@ -530,6 +560,15 @@ export default function BuilderPanel() {
                     {b.finishedAt ? fmtDate(b.finishedAt) : '—'}
                   </TableCell>
                   <TableCell className="text-right">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="mr-1 h-7 px-2 font-mono text-[11px]"
+                      onClick={() => setLogBuild(b.buildId)}
+                      aria-label={`log of ${b.buildId}`}
+                    >
+                      log
+                    </Button>
                     {b.state === 'running' || b.state === 'queued' ? (
                       <Button
                         size="sm"
@@ -540,16 +579,14 @@ export default function BuilderPanel() {
                       >
                         cancel
                       </Button>
-                    ) : (
-                      <span className="font-mono text-[10px] text-muted-foreground">—</span>
-                    )}
+                    ) : null}
                   </TableCell>
                 </>
               )}
             />
             {buildRows.some((b) => b.state === 'failed' && b.rc === 130) ? (
               <p className="mt-2 text-xs text-muted-foreground">
-                rc 130 = cancelled by operator (SIGINT); the schema has no separate &apos;cancelled&apos; state.
+                rc 130 = cancelled by operator, 124 = time limit; the schema has no separate &apos;cancelled&apos; state.
               </p>
             ) : null}
           </PanelCard>
@@ -650,9 +687,9 @@ export default function BuilderPanel() {
             <AlertDialogDescription asChild>
               <div className="space-y-3">
                 <p>
-                  This performs a <strong>REAL read of this host&apos;s package database</strong> (dpkg / pacman / rpm){' '}
-                  and {importMode === 'replace' ? 'REPLACES' : 'appends to'} the profile&apos;s package list. The first 300
-                  names are stored; the host total at import time is kept in SdKv.
+                  This performs a <strong>REAL read of this host&apos;s package database</strong> (sorcery / dpkg / pacman / rpm){' '}
+                  and {importMode === 'replace' ? 'REPLACES' : 'appends to'} the profile&apos;s package list. A Source Mage
+                  image is made of these spells and what they need; with no list, of the whole root.
                 </p>
                 <div className="flex items-center gap-2">
                   <span className="text-xs text-muted-foreground">mode</span>
@@ -741,6 +778,21 @@ export default function BuilderPanel() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* build log */}
+      <Dialog open={shownLog !== null} onOpenChange={(o) => !o && setLogBuild(null)}>
+        <DialogContent className="sm:max-w-4xl">
+          <DialogHeader>
+            <DialogTitle className="font-mono text-sm">{shownLog?.buildId}</DialogTitle>
+            <DialogDescription>
+              {shownLog?.state} · end of the log{shownLog?.logFile ? ` · all of it: ${shownLog.logFile}` : ''}
+            </DialogDescription>
+          </DialogHeader>
+          <pre className="max-h-[60vh] overflow-auto whitespace-pre-wrap break-all rounded border border-border bg-zinc-950/80 p-3 font-mono text-[11px] text-zinc-300">
+            {shownLog?.log || 'nothing yet'}
+          </pre>
+        </DialogContent>
+      </Dialog>
 
       {/* artifact record dialog (the 'download' target) */}
       <Dialog open={artifactRecord !== null} onOpenChange={(o) => !o && setArtifactRecord(null)}>

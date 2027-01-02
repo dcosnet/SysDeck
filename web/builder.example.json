@@ -1,0 +1,12 @@
+{
+  "targets": [
+    {
+      "name": "oscillateos-avx2",
+      "command": ["/srv/smgl-live-builder/build-iso.sh", "amd64-avx2"],
+      "env": { "SYNC": "0" },
+      "root": "/srv/osc/AMD64-AVX2/root",
+      "output": ["/srv/osc/RELEASES/AMD64-AVX2", "/srv/osc/AMD64-AVX2/iso-build"],
+      "timeoutHours": 12
+    }
+  ]
+}

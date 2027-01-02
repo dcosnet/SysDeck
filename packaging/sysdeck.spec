@@ -7,7 +7,7 @@
 #       Debian/Ubuntu users: see packaging/debian/
 
 Name:           sysdeck
-Version:        0.5.0
+Version:        0.5.1
 Release:        1%{?dist}
 Summary:        Unified operations surface for Linux infrastructure
 

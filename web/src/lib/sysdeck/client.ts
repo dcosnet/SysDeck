@@ -35,7 +35,10 @@ export async function bridgeCall<T = unknown>(
       return { ok: false, error: 'session expired — signing back in', module, command }
     }
     if (!res.ok) {
-      return { ok: false, error: `HTTP ${res.status}`, module, command }
+      // the server says why (not an admin, rate limit, ...): show that
+      const body = (await res.json().catch(() => null)) as { error?: unknown } | null
+      const why = typeof body?.error === 'string' && body.error ? body.error : 'no reason given'
+      return { ok: false, error: `${why} (HTTP ${res.status})`, module, command }
     }
     return (await res.json()) as BridgeResponse<T>
   } catch (err) {

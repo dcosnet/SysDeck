@@ -1,6 +1,6 @@
 {
   "name": "sysdeck-web",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "private": true,
   "scripts": {
     "dev": "NODE_OPTIONS='--require ./lan-guard.cjs --require ./ws-gateway.cjs' next dev -H 127.0.0.1 -p 3000 2>&1 | tee dev.log",

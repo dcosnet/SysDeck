@@ -24,8 +24,8 @@ model AuditLog {
 model SdProfile {
   id        String   @id @default(cuid())
   name      String   @unique
-  backend   String // mkosi | vmdb2 | archiso | live-build
-  base      String? // shipped profile it was copied from
+  backend   String // sourcemage | mkosi | vmdb2 | archiso | live-build
+  base      String? // sourcemage: its image target; else the profile it was copied from
   packages  String   @default("") // newline-separated package list
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -49,7 +49,7 @@ model SdArtifact {
   id        String   @id @default(cuid())
   buildId   String
   path      String
-  sizeBytes Int
+  sizeBytes Float // Int stops at 2 GiB, an ISO does not
   createdAt DateTime @default(now())
   build     SdBuild  @relation(fields: [buildId], references: [buildId])
 }
